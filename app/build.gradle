@@ -11,8 +11,8 @@ android {
         applicationId "com.backrooms.cardjourney"
         minSdk 21
         targetSdk 34
-        versionCode 12
-        versionName "0.1.0-beta3"
+        versionCode 13
+        versionName "0.1.0-beta4"
     }
 
     buildTypes {

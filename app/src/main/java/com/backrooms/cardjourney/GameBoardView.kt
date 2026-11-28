@@ -52,6 +52,10 @@ class GameBoardView(
     private var optionsOpen = false
     /** 卡牌预览：第一次点把牌置顶放大，第二次点才打出 */
     private var previewCard = -1
+    private var tutorialOpen = false
+    private var tutTab = 0
+    private var tutScroll = 0
+    private var tutDragY = -1f
     private var attackAnim = false
     private var attackStart = 0L
     private var optDrag = -1
@@ -80,6 +84,7 @@ class GameBoardView(
         menuOpen = false
         bagOpen = false
         optionsOpen = false
+        tutorialOpen = false
         invalidate()
     }
 
@@ -115,6 +120,7 @@ class GameBoardView(
         if (bagOpen) drawBag(canvas, w, h)
         if (menuOpen) drawMenu(canvas, w, h)
         if (optionsOpen) drawOptions(canvas, w, h)
+        if (tutorialOpen) drawTutorial(canvas, w, h)
     }
 
     private fun chip(canvas: Canvas, x: Float, y: Float, label: String, color: Int): Float {
@@ -568,6 +574,84 @@ class GameBoardView(
         canvas.drawText("返回对局", back.centerX() - bold.measureText("返回对局") / 2f, back.centerY() + sp(4f), bold)
     }
 
+    private fun tutorialRect(): RectF {
+        val pw = min(width - sp(20f), sp(430f))
+        val ph = min(height - sp(30f), sp(560f))
+        return RectF((width - pw) / 2f, (height - ph) / 2f, (width + pw) / 2f, (height + ph) / 2f)
+    }
+
+    private fun tutTabRect(r: RectF, i: Int): RectF {
+        val tw = (r.width() - sp(36f)) / 3f
+        val left = r.left + sp(12f) + i * (tw + sp(6f))
+        return RectF(left, r.top + sp(48f), left + tw, r.top + sp(76f))
+    }
+
+    private fun drawTutorial(canvas: Canvas, w: Float, h: Float) {
+        paint.color = Color.argb(200, 0, 0, 0)
+        canvas.drawRect(0f, 0f, w, h, paint)
+        val r = tutorialRect()
+        paint.color = Color.argb(248, 16, 16, 16)
+        canvas.drawRoundRect(r, sp(12f), sp(12f), paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = sp(1.4f)
+        paint.color = Color.argb(180, 232, 197, 71)
+        canvas.drawRoundRect(r, sp(12f), sp(12f), paint)
+        paint.style = Paint.Style.FILL
+        bold.textSize = sp(17f)
+        bold.color = amber
+        canvas.drawText("游玩教程", r.left + sp(16f), r.top + sp(34f), bold)
+        for (i in Tutorial.pages.indices) {
+            val tr = tutTabRect(r, i)
+            paint.color = if (i == tutTab) Color.argb(90, 232, 197, 71) else Color.argb(230, 26, 26, 26)
+            canvas.drawRoundRect(tr, sp(6f), sp(6f), paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = sp(1f)
+            paint.color = Color.argb(150, 232, 197, 71)
+            canvas.drawRoundRect(tr, sp(6f), sp(6f), paint)
+            paint.style = Paint.Style.FILL
+            bold.textSize = sp(10.5f)
+            bold.color = txt
+            canvas.drawText(Tutorial.pages[i].tab, tr.centerX() - bold.measureText(Tutorial.pages[i].tab) / 2f, tr.centerY() + sp(4f), bold)
+        }
+        val page = Tutorial.pages[tutTab]
+        text.textSize = sp(10f)
+        text.color = Color.parseColor("#D8D8D8")
+        var y = r.top + sp(96f)
+        val lineH = sp(15f)
+        val bodyBottom = r.bottom - sp(50f)
+        var skipped = 0
+        for (para in page.lines) {
+            var line = ""
+            val chunks = ArrayList<String>()
+            for (c in para) {
+                if (text.measureText(line + c) > r.width() - sp(30f)) { chunks.add(line); line = c.toString() } else line += c
+            }
+            if (line.isNotEmpty()) chunks.add(line)
+            for (c in chunks) {
+                if (skipped < tutScroll) { skipped++; continue }
+                if (y > bodyBottom) break
+                canvas.drawText(c, r.left + sp(16f), y, text)
+                y += lineH
+            }
+            y += sp(4f)
+            if (y > bodyBottom) break
+        }
+        bold.textSize = sp(9.5f)
+        bold.color = dim
+        canvas.drawText("向下拖动正文可继续阅读 · 第 ${tutTab + 1}/3 篇", r.left + sp(16f), r.bottom - sp(16f), bold)
+        val close = RectF(r.right - sp(96f), r.bottom - sp(40f), r.right - sp(14f), r.bottom - sp(12f))
+        paint.color = Color.argb(225, 30, 30, 30)
+        canvas.drawRoundRect(close, sp(6f), sp(6f), paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = sp(1.1f)
+        paint.color = Color.argb(160, 232, 197, 71)
+        canvas.drawRoundRect(close, sp(6f), sp(6f), paint)
+        paint.style = Paint.Style.FILL
+        bold.textSize = sp(10.5f)
+        bold.color = txt
+        canvas.drawText("关闭", close.centerX() - bold.measureText("关闭") / 2f, close.centerY() + sp(4f), bold)
+    }
+
     private fun drawMenu(canvas: Canvas, w: Float, h: Float) {
         paint.color = Color.argb(190, 0, 0, 0)
         canvas.drawRect(0f, 0f, w, h, paint)
@@ -583,7 +667,7 @@ class GameBoardView(
         bold.color = amber
         canvas.drawText("菜单", r.centerX() - bold.measureText("菜单") / 2f, r.top + sp(36f), bold)
 
-        val items = listOf("继续", "重来一次", "选项", "退出至主界面")
+        val items = listOf("继续", "重来一次", "选项", "游玩教程", "退出至主界面")
         var y = r.top + sp(58f)
         for (i in items.indices) {
             val br = RectF(r.left + sp(24f), y, r.right - sp(24f), y + sp(40f))
@@ -708,6 +792,21 @@ class GameBoardView(
         val x = e.x
         val y = e.y
 
+        if (tutorialOpen) {
+            val r = tutorialRect()
+            if (e.action == MotionEvent.ACTION_DOWN) tutDragY = y
+            if (e.action == MotionEvent.ACTION_MOVE) {
+                val dy = y - tutDragY
+                if (dy > sp(10f)) { tutScroll = (tutScroll - 1).coerceAtLeast(0); tutDragY = y; invalidate() }
+                if (dy < -sp(10f)) { tutScroll += 1; tutDragY = y; invalidate() }
+            }
+            if (e.action == MotionEvent.ACTION_DOWN || e.action == MotionEvent.ACTION_UP) {
+                for (i in 0 until 3) if (inR(x, y, tutTabRect(r, i))) { tutTab = i; tutScroll = 0; invalidate(); return true }
+                val close = RectF(r.right - sp(96f), r.bottom - sp(40f), r.right - sp(14f), r.bottom - sp(12f))
+                if (e.action == MotionEvent.ACTION_DOWN && inR(x, y, close)) { tutorialOpen = false; invalidate() }
+            }
+            return true
+        }
         if (optionsOpen) {
             val r = panelRect()
             if (e.action == MotionEvent.ACTION_DOWN || e.action == MotionEvent.ACTION_MOVE) {
@@ -749,7 +848,7 @@ class GameBoardView(
                 }
                 return true
             }
-            val keys = listOf("resume", "restart", "opts", "exit")
+            val keys = listOf("resume", "restart", "opts", "tutor", "exit")
             var top = r.top + sp(58f)
             for (k in keys) {
                 val br = RectF(r.left + sp(24f), top, r.right - sp(24f), top + sp(40f))
@@ -759,6 +858,7 @@ class GameBoardView(
                         "resume" -> invalidate()
                         "restart" -> host.boardRestart()
                         "opts" -> { optionsOpen = true; menuOpen = false; invalidate() }
+                        "tutor" -> { tutorialOpen = true; menuOpen = false; tutTab = 0; tutScroll = 0; invalidate() }
                         "exit" -> host.boardExitToMenu()
                     }
                     return true

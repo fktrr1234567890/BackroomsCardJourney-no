@@ -30,6 +30,11 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
     var optionsOpen = false
         set(value) { field = value; invalidate() }
 
+    /** 教程：三页签 + 可滚动正文 */
+    var tutorialOpen = false
+    private var tutTab = 0
+    private var tutScroll = 0
+
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bold = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD)
@@ -51,15 +56,15 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
     private fun sp(v: Float): Float = v * resources.displayMetrics.scaledDensity
 
     private fun panel(): RectF {
-        val pw = min(width - sp(28f), sp(330f))
-        val ph = min(height - sp(60f), sp(330f))
+        val pw = min(width - sp(28f), sp(350f))
+        val ph = min(height - sp(36f), sp(430f))
         return RectF((width - pw) / 2f, (height - ph) / 2f, (width + pw) / 2f, (height + ph) / 2f)
     }
 
     private fun sliderTrack(i: Int): RectF {
         val r = panel()
-        val top = r.top + sp(66f) + i * sp(52f)
-        return RectF(r.left + sp(26f), top + sp(14f), r.right - sp(26f), top + sp(26f))
+        val top = r.top + sp(64f) + i * sp(58f)
+        return RectF(r.left + sp(26f), top + sp(16f), r.right - sp(26f), top + sp(30f))
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -101,7 +106,105 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
         text.color = dim
         canvas.drawText("版本 v" + APP_VERSION + "  ·  测试版", sp(26f), h - sp(14f), text)
 
+        // 右下角：游玩教程入口
+        val tb = RectF(w - sp(116f), h - sp(46f), w - sp(16f), h - sp(14f))
+        paint.color = Color.argb(210, 20, 20, 20)
+        canvas.drawRoundRect(tb, sp(7f), sp(7f), paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = sp(1.2f)
+        paint.color = Color.argb(170, 232, 197, 71)
+        canvas.drawRoundRect(tb, sp(7f), sp(7f), paint)
+        paint.style = Paint.Style.FILL
+        bold.textSize = sp(11f)
+        bold.color = txt
+        canvas.drawText("游玩教程", tb.centerX() - bold.measureText("游玩教程") / 2f, tb.centerY() + sp(4f), bold)
+
         if (optionsOpen) drawOptions(canvas, w, h)
+        if (tutorialOpen) drawTutorial(canvas, w, h)
+    }
+
+    private fun tutorialPanel(): RectF {
+        val pw = min(width - sp(20f), sp(430f))
+        val ph = min(height - sp(30f), sp(560f))
+        return RectF((width - pw) / 2f, (height - ph) / 2f, (width + pw) / 2f, (height + ph) / 2f)
+    }
+
+    private fun tabRect(r: RectF, i: Int): RectF {
+        val tw = (r.width() - sp(36f)) / 3f
+        val left = r.left + sp(12f) + i * (tw + sp(6f))
+        return RectF(left, r.top + sp(48f), left + tw, r.top + sp(76f))
+    }
+
+    private fun drawTutorial(canvas: Canvas, w: Float, h: Float) {
+        paint.color = Color.argb(200, 0, 0, 0)
+        canvas.drawRect(0f, 0f, w, h, paint)
+        val r = tutorialPanel()
+        paint.color = Color.argb(248, 16, 16, 16)
+        canvas.drawRoundRect(r, sp(12f), sp(12f), paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = sp(1.4f)
+        paint.color = Color.argb(180, 232, 197, 71)
+        canvas.drawRoundRect(r, sp(12f), sp(12f), paint)
+        paint.style = Paint.Style.FILL
+        bold.textSize = sp(17f)
+        bold.color = amber
+        canvas.drawText("游玩教程", r.left + sp(16f), r.top + sp(34f), bold)
+
+        val page = Tutorial.pages[tutTab]
+        for (i in Tutorial.pages.indices) {
+            val tr = tabRect(r, i)
+            paint.color = if (i == tutTab) Color.argb(90, 232, 197, 71) else Color.argb(230, 26, 26, 26)
+            canvas.drawRoundRect(tr, sp(6f), sp(6f), paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = sp(1f)
+            paint.color = Color.argb(150, 232, 197, 71)
+            canvas.drawRoundRect(tr, sp(6f), sp(6f), paint)
+            paint.style = Paint.Style.FILL
+            bold.textSize = sp(10.5f)
+            bold.color = txt
+            canvas.drawText(Tutorial.pages[i].tab, tr.centerX() - bold.measureText(Tutorial.pages[i].tab) / 2f, tr.centerY() + sp(4f), bold)
+        }
+
+        // 正文：按宽度折行，可上下拖动
+        text.textSize = sp(10f)
+        text.color = Color.parseColor("#D8D8D8")
+        var y = r.top + sp(96f)
+        val lineH = sp(15f)
+        var lineIdx = 0
+        val bodyBottom = r.bottom - sp(50f)
+        var skipped = 0
+        for (para in page.lines) {
+            var line = ""
+            val chunks = ArrayList<String>()
+            for (ch in para) {
+                if (text.measureText(line + ch) > r.width() - sp(30f)) { chunks.add(line); line = ch.toString() } else line += ch
+            }
+            if (line.isNotEmpty()) chunks.add(line)
+            for (c in chunks) {
+                if (skipped < tutScroll) { skipped++; continue }
+                if (y > bodyBottom) break
+                canvas.drawText(c, r.left + sp(16f), y, text)
+                y += lineH
+                lineIdx++
+            }
+            y += sp(4f)
+            if (y > bodyBottom) break
+        }
+
+        bold.textSize = sp(9.5f)
+        bold.color = dim
+        canvas.drawText("向下拖动正文可继续阅读 · 第 ${tutTab + 1}/3 篇", r.left + sp(16f), r.bottom - sp(16f), bold)
+        val close = RectF(r.right - sp(96f), r.bottom - sp(40f), r.right - sp(14f), r.bottom - sp(12f))
+        paint.color = Color.argb(225, 30, 30, 30)
+        canvas.drawRoundRect(close, sp(6f), sp(6f), paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = sp(1.1f)
+        paint.color = Color.argb(160, 232, 197, 71)
+        canvas.drawRoundRect(close, sp(6f), sp(6f), paint)
+        paint.style = Paint.Style.FILL
+        bold.textSize = sp(10.5f)
+        bold.color = txt
+        canvas.drawText("关闭", close.centerX() - bold.measureText("关闭") / 2f, close.centerY() + sp(4f), bold)
     }
 
     private fun drawOptions(canvas: Canvas, w: Float, h: Float) {
@@ -152,9 +255,30 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
         canvas.drawText("返回", back.centerX() - bold.measureText("返回") / 2f, back.centerY() + sp(4f), bold)
     }
 
+    private var tutDragY = -1f
+
+    private fun inR(x: Float, y: Float, r: RectF): Boolean = x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val x = e.x
         val y = e.y
+        if (tutorialOpen) {
+            val r = tutorialPanel()
+            if (e.action == MotionEvent.ACTION_DOWN) { tutDragY = y }
+            if (e.action == MotionEvent.ACTION_MOVE) {
+                val dy = y - tutDragY
+                if (dy > sp(10f)) { tutScroll = (tutScroll - 1).coerceAtLeast(0); tutDragY = y; invalidate() }
+                if (dy < -sp(10f)) { tutScroll += 1; tutDragY = y; invalidate() }
+            }
+            if (e.action == MotionEvent.ACTION_UP || e.action == MotionEvent.ACTION_DOWN) {
+                for (i in 0 until 3) {
+                    if (inR(x, y, tabRect(r, i))) { tutTab = i; tutScroll = 0; invalidate(); return true }
+                }
+                val close = RectF(r.right - sp(96f), r.bottom - sp(40f), r.right - sp(14f), r.bottom - sp(12f))
+                if (e.action == MotionEvent.ACTION_DOWN && inR(x, y, close)) { tutorialOpen = false; invalidate() }
+            }
+            return true
+        }
         if (optionsOpen) {
             val r = panel()
             if (e.action == MotionEvent.ACTION_DOWN || e.action == MotionEvent.ACTION_MOVE) {
@@ -187,6 +311,14 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
         }
 
         if (e.action != MotionEvent.ACTION_DOWN) return true
+        val tut = RectF(width - sp(116f), height - sp(46f), width - sp(16f), height - sp(14f))
+        if (inR(x, y, tut)) {
+            tutorialOpen = true
+            tutTab = 0
+            tutScroll = 0
+            invalidate()
+            return true
+        }
         var top = height.toFloat() * 0.5f - sp(52f)
         val order = listOf("start", "cont", "opts", "exit")
         for (k in order) {
