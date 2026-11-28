@@ -50,6 +50,10 @@ class GameBoardView(
 
     private var menuOpen = false
     private var optionsOpen = false
+    /** 卡牌预览：第一次点把牌置顶放大，第二次点才打出 */
+    private var previewCard = -1
+    private var attackAnim = false
+    private var attackStart = 0L
     private var optDrag = -1
     private var bagOpen = false
     private var verTaps = 0
@@ -324,6 +328,7 @@ class GameBoardView(
             return
         }
         for (i in n - 1 downTo 0) {
+            if (i == previewCard && n > 1) continue
             val c = engine.hand[i]
             val r = cardRect(i, n, w, h)
             paint.color = Color.argb(235, 20, 20, 22)
@@ -367,6 +372,76 @@ class GameBoardView(
             bold.color = amber
             canvas.drawText(c.cost.toString() + "金", r.left + sp(6f), r.bottom - sp(8f), bold)
         }
+        if (previewCard in engine.hand.indices) {
+            val c = engine.hand[previewCard]
+            val cw = sp(88f)
+            val chh = sp(132f)
+            val left = w / 2f - cw / 2f
+            val top = h - sp(238f)
+            val rr = RectF(left, top, left + cw, top + chh)
+            paint.color = Color.argb(242, 22, 22, 24)
+            canvas.drawRoundRect(rr, sp(9f), sp(9f), paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = sp(2f)
+            paint.color = c.category.color
+            canvas.drawRoundRect(rr, sp(9f), sp(9f), paint)
+            paint.style = Paint.Style.FILL
+            bold.textSize = sp(11f)
+            bold.color = txt
+            canvas.drawText(c.name, rr.left + sp(7f), rr.top + sp(20f), bold)
+            text.textSize = sp(8f)
+            text.color = dim
+            canvas.drawText(c.rarity + " · " + c.category.label + " · " + c.cost + "金", rr.left + sp(7f), rr.top + sp(34f), text)
+            text.textSize = sp(8f)
+            text.color = Color.parseColor("#F3D35E")
+            canvas.drawText("数值 ${c.v1}/${c.v2} · 幸运 ${c.luck} · ${if (c.skill.isEmpty()) "无机制" else c.skill}", rr.left + sp(7f), rr.top + sp(47f), text)
+            // 描述换行
+            text.textSize = sp(8f)
+            text.color = Color.parseColor("#B8B8B8")
+            var line = ""
+            var y = rr.top + sp(62f)
+            for (chr in c.desc) {
+                if (text.measureText(line + chr) > rr.width() - sp(14f)) {
+                    canvas.drawText(line, rr.left + sp(7f), y, text); y += sp(11f); line = chr.toString()
+                } else line += chr
+            }
+            if (line.isNotEmpty()) canvas.drawText(line, rr.left + sp(7f), y, text)
+            text.textSize = sp(7.5f)
+            text.color = amber
+            canvas.drawText("再点一次出牌", rr.left + sp(7f), rr.bottom - sp(6f), text)
+        }
+        if (attackAnim) drawAttackNumbers(canvas, w, h)
+    }
+
+    private fun drawAttackNumbers(canvas: Canvas, w: Float, h: Float) {
+        val elapsed = (System.currentTimeMillis() - attackStart) / 1100.0
+        val n = min(engine.monsters.size, 3)
+        for ((k, a) in engine.attacks.withIndex()) {
+            if (a.index >= n) continue
+            val phase = (elapsed * 2.2 - k * 0.22).coerceIn(0.0, 1.0)
+            val r = monsterRect(a.index, n, w, h)
+            val alpha = ((1.0 - phase * 0.6) * 255).toInt().coerceIn(0, 255)
+            bold.textSize = sp(20f)
+            bold.color = Color.argb(alpha, 224, 82, 82)
+            val t = "-" + a.damage
+            canvas.drawText(t, r.centerX() - bold.measureText(t) / 2f, r.top - sp(6f) - (Math.sin(phase * Math.PI) * 20).toFloat(), bold)
+        }
+    }
+
+    /** 播放怪物齐射动画，结束后结算并回调 */
+    fun playAttackAnim(onDone: () -> Unit) {
+        attackAnim = true
+        attackStart = System.currentTimeMillis()
+        val step = object : Runnable {
+            override fun run() {
+                invalidate()
+                if (System.currentTimeMillis() - attackStart > 1100) {
+                    attackAnim = false
+                    onDone()
+                } else postDelayed(this, 40)
+            }
+        }
+        post(step)
     }
 
     private val bagRect: RectF get() = RectF(sp(12f), height - sp(78f), sp(60f), height - sp(30f))
@@ -755,7 +830,13 @@ class GameBoardView(
         val hn = engine.hand.size
         for (i in hn - 1 downTo 0) {
             if (inR(x, y, cardRect(i, hn, width.toFloat(), height.toFloat()))) {
-                if (engine.playCard(i)) host.boardAfterAction() else invalidate()
+                if (previewCard == i) {
+                    previewCard = -1
+                    if (engine.playCard(i)) host.boardAfterAction() else invalidate()
+                } else {
+                    previewCard = i
+                    invalidate()
+                }
                 return true
             }
         }

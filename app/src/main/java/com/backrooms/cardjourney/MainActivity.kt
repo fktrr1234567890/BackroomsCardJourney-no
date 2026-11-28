@@ -28,7 +28,7 @@ import kotlin.math.max
  * 显示用版本号：启动时从 APK 的 versionName 读取，
  * 避免再出现 build.gradle 已升到 0.0.9、界面还写着 0.0.7 的情况。
  */
-internal var APP_VERSION = "0.1.0-beta2"
+internal var APP_VERSION = "0.1.0-beta3"
 private const val ADMIN_PASSWORD = "15807050240"
 private const val ADMIN_TAP_COUNT = 7
 
@@ -772,11 +772,16 @@ class MainActivity : Activity() {
         }
 
         override fun boardEndTurn() {
-            when (engine.endTurn()) {
-                1 -> showEventDialog()
-                2 -> showNpcDialog()
-                3 -> showMerchantDialog()
-                else -> update()
+            val st = engine.beginTurnEnd()
+            when (st) {
+                1 -> { showEventDialog(); return }
+                2 -> { showNpcDialog(); return }
+                3 -> { showMerchantDialog(); return }
+                4 -> return
+            }
+            board?.playAttackAnim {
+                engine.finishTurnEnd()
+                update()
             }
         }
 
