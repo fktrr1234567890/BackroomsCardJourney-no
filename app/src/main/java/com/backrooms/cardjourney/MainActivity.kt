@@ -28,7 +28,7 @@ import kotlin.math.max
  * 显示用版本号：启动时从 APK 的 versionName 读取，
  * 避免再出现 build.gradle 已升到 0.0.9、界面还写着 0.0.7 的情况。
  */
-internal var APP_VERSION = "0.1.0-beta4"
+internal var APP_VERSION = "0.1.0-beta5"
 private const val ADMIN_PASSWORD = "15807050240"
 private const val ADMIN_TAP_COUNT = 7
 
@@ -427,6 +427,9 @@ class MainActivity : Activity() {
                 if (input.text.toString().trim() == ADMIN_PASSWORD) {
                     adminActive = true
                     Toast.makeText(this, "管理员已登录", Toast.LENGTH_SHORT).show()
+                    showCharacterSelect()
+                    showAdminPanel()
+                    return@setPositiveButton
                 } else {
                     adminActive = false
                     Toast.makeText(this, "密码错误", Toast.LENGTH_SHORT).show()
@@ -449,6 +452,13 @@ class MainActivity : Activity() {
         sv.addView(ll, lpFull())
         addScreen(sv)
         ll.addView(tv("选择角色", 24f, C_ACCENT, true))
+        if (adminActive) {
+            val ap = actionBtn("管理员面板", C_PURPLE, Color.WHITE) { showAdminPanel() }
+            val app = lpFull()
+            app.topMargin = dp(8)
+            ap.layoutParams = app
+            ll.addView(ap)
+        }
 
         val maxUnlock = prefs.getInt("max_level", 0)
         val infScore = prefs.getInt("best_inf_score", 0)
@@ -804,6 +814,8 @@ class MainActivity : Activity() {
             showAdminPasswordInline()
         }
 
+        override fun boardAdminPanel() { showAdminPanel() }
+
         override fun boardUseItem(index: Int) {
             engine.useItem(index)
             update()
@@ -964,8 +976,14 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("流浪商人（你有 " + engine.coins + " 金 · 装备 " + engine.equipment.size + "/" + GameEngine.MAX_EQUIP + "）")
             .setItems(labels) { _, which ->
+                val picked = stock.getOrNull(which)
+                if (picked == null) {
+                    Toast.makeText(this, "这件已经卖掉了", Toast.LENGTH_SHORT).show()
+                    return@setItems
+                }
+                val pickedName = picked.name
                 val msg = when (engine.buyEquipment(which)) {
-                    0 -> "买下并装备了 " + stock[which].name
+                    0 -> "买下并装备了 " + pickedName
                     1 -> "金币不足"
                     2 -> "装备位已满"
                     else -> "这件已经卖掉了"

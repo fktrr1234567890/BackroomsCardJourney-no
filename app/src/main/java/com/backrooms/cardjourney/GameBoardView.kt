@@ -30,6 +30,7 @@ class GameBoardView(
         fun boardOptions()
         fun boardExitToMenu()
         fun boardAdminPassword()
+        fun boardAdminPanel()
         fun boardUseItem(index: Int)
         fun isAdmin(): Boolean
         fun musicVolume(): Int
@@ -211,12 +212,13 @@ class GameBoardView(
     }
 
     private fun monsterRect(i: Int, n: Int, w: Float, h: Float): RectF {
-        val top = sp(96f)
-        val bottom = h - sp(232f)
+        // 怪物区下边界固定抬到事件条上方，信息行不再压到事件条
+        val top = sp(100f)
+        val bottom = h - sp(258f)
         val spacing = min(w / (n + 1), sp(120f))
         val startX = w / 2f - (n - 1) * spacing / 2f
         val cx = startX + i * spacing
-        val ch = min(bottom - top, sp(150f))
+        val ch = min(bottom - top, sp(140f))
         val half = sp(40f)
         return RectF(cx - half, top + (bottom - top - ch) / 2f, cx + half, top + (bottom - top - ch) / 2f + ch)
     }
@@ -231,6 +233,9 @@ class GameBoardView(
             return
         }
         val n = min(ms.size, 3)
+        text.textSize = sp(9.5f)
+        text.color = Color.parseColor("#8F8F8F")
+        canvas.drawText("场上 ${ms.size} 只", sp(14f), sp(92f), text)
         for (i in 0 until n) {
             val m = ms[i]
             val r = monsterRect(i, n, w, h)
@@ -288,8 +293,7 @@ class GameBoardView(
 
     private fun drawEventBar(canvas: Canvas, w: Float, h: Float) {
         val bw = min(w - sp(40f), sp(560f))
-        val cardTop = h - sp(150f)
-        val r = RectF(w / 2f - bw / 2f, cardTop - sp(50f), w / 2f + bw / 2f, cardTop - sp(24f))
+        val r = RectF(w / 2f - bw / 2f, h - sp(212f), w / 2f + bw / 2f, h - sp(184f))
         paint.color = Color.argb(190, 16, 16, 16)
         canvas.drawRoundRect(r, sp(8f), sp(8f), paint)
         paint.style = Paint.Style.STROKE
@@ -308,9 +312,23 @@ class GameBoardView(
             "bad" -> Color.parseColor("#E08A8A")
             else -> Color.parseColor("#E6E6E6")
         }
+        // 左侧固定「事件」标签，右侧才是正文，视觉上与怪物区彻底分开
+        val badge = RectF(r.left + sp(5f), r.top + sp(4f), r.left + sp(40f), r.bottom - sp(4f))
+        paint.color = Color.argb(60, 232, 197, 71)
+        canvas.drawRoundRect(badge, sp(5f), sp(5f), paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = sp(0.9f)
+        paint.color = Color.argb(140, 232, 197, 71)
+        canvas.drawRoundRect(badge, sp(5f), sp(5f), paint)
+        paint.style = Paint.Style.FILL
+        text.textSize = sp(9f)
+        text.color = amber
+        canvas.drawText("事件", badge.centerX() - text.measureText("事件") / 2f, badge.centerY() + sp(3f), text)
+
         var t = msg
-        while (text.measureText(t) > r.width() - sp(16f) && t.length > 4) t = t.substring(0, t.length - 2)
-        canvas.drawText(t, r.left + sp(8f), r.centerY() + sp(4f), text)
+        val textLeft = badge.right + sp(8f)
+        while (text.measureText(t) > r.right - textLeft - sp(8f) && t.length > 4) t = t.substring(0, t.length - 2)
+        canvas.drawText(t, textLeft, r.centerY() + sp(4f), text)
     }
 
     private fun cardRect(i: Int, n: Int, w: Float, h: Float): RectF {
@@ -517,7 +535,8 @@ class GameBoardView(
 
     private fun panelRect(): RectF {
         val pw = min(width - sp(24f), sp(360f))
-        val ph = min(height - sp(40f), sp(420f))
+        val menuExtra = if (host.isAdmin()) sp(48f) else 0f
+        val ph = min(height - sp(40f), sp(420f) + menuExtra)
         return RectF(width / 2f - pw / 2f, height / 2f - ph / 2f, width / 2f + pw / 2f, height / 2f + ph / 2f)
     }
 
@@ -667,7 +686,9 @@ class GameBoardView(
         bold.color = amber
         canvas.drawText("菜单", r.centerX() - bold.measureText("菜单") / 2f, r.top + sp(36f), bold)
 
-        val items = listOf("继续", "重来一次", "选项", "游玩教程", "退出至主界面")
+        val items = arrayListOf("继续", "重来一次", "选项", "游玩教程")
+        if (host.isAdmin()) items.add("管理员")
+        items.add("退出至主界面")
         var y = r.top + sp(58f)
         for (i in items.indices) {
             val br = RectF(r.left + sp(24f), y, r.right - sp(24f), y + sp(40f))
@@ -848,7 +869,9 @@ class GameBoardView(
                 }
                 return true
             }
-            val keys = listOf("resume", "restart", "opts", "tutor", "exit")
+            val keys = arrayListOf("resume", "restart", "opts", "tutor")
+            if (host.isAdmin()) keys.add("admin")
+            keys.add("exit")
             var top = r.top + sp(58f)
             for (k in keys) {
                 val br = RectF(r.left + sp(24f), top, r.right - sp(24f), top + sp(40f))
@@ -859,6 +882,7 @@ class GameBoardView(
                         "restart" -> host.boardRestart()
                         "opts" -> { optionsOpen = true; menuOpen = false; invalidate() }
                         "tutor" -> { tutorialOpen = true; menuOpen = false; tutTab = 0; tutScroll = 0; invalidate() }
+                        "admin" -> host.boardAdminPanel()
                         "exit" -> host.boardExitToMenu()
                     }
                     return true
