@@ -28,7 +28,7 @@ import kotlin.math.max
  * 显示用版本号：启动时从 APK 的 versionName 读取，
  * 避免再出现 build.gradle 已升到 0.0.9、界面还写着 0.0.7 的情况。
  */
-internal var APP_VERSION = "0.1.0-beta5"
+internal var APP_VERSION = "0.9.9"
 private const val ADMIN_PASSWORD = "15807050240"
 private const val ADMIN_TAP_COUNT = 7
 
@@ -46,6 +46,10 @@ class MainActivity : Activity() {
     private var musicVol = 70
     private var soundVol = 80
     private var bright = 100
+    private var animationOn = true
+    private var language = "zh"
+    private var renderScale = 100
+    private var powerMode = "均衡"
     private var overDialogShown = false
     private var toneGen: ToneGenerator? = null
     private var screen = "menu"
@@ -119,6 +123,13 @@ class MainActivity : Activity() {
     }
 
     @Deprecated("Deprecated in Java")
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (screen == "game" && event.action == android.view.KeyEvent.ACTION_DOWN) {
+            if (board?.handleGamepad(event.keyCode) == true) return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onBackPressed() {
         when (screen) {
             "game" -> { saveGame(); showMainMenu() }
@@ -217,11 +228,17 @@ class MainActivity : Activity() {
     private fun loadSettings() {
         musicVol = prefs.getInt("music", 70)
         soundVol = prefs.getInt("sound", 80)
+        animationOn = prefs.getBoolean("anim", true)
+        language = prefs.getString("lang", "zh") ?: "zh"
+        renderScale = prefs.getInt("scale", 100)
+        powerMode = prefs.getString("power", "均衡") ?: "均衡"
         bright = prefs.getInt("bright", 100)
     }
 
     private fun saveSettings() {
-        prefs.edit().putInt("music", musicVol).putInt("sound", soundVol).putInt("bright", bright).apply()
+        prefs.edit().putInt("music", musicVol).putInt("sound", soundVol).putInt("bright", bright)
+            .putBoolean("anim", animationOn).putString("lang", language)
+            .putInt("scale", renderScale).putString("power", powerMode).apply()
     }
 
     private fun applyBrightness() {
@@ -383,6 +400,10 @@ class MainActivity : Activity() {
     private val menuHost = object : CanvasMenuView.Host {
         override fun menuStartGame() { beginGameFlow() }
 
+        override fun menuMinigame() { showMinigameAndroid() }
+
+        override fun menuAnnouncement() { showAnnouncementAndroid() }
+
         override fun menuContinueGame() { continueGame() }
 
         override fun menuOptions() {}
@@ -404,6 +425,84 @@ class MainActivity : Activity() {
         override fun brightness(): Int = bright
 
         override fun setBrightness(v: Int) { bright = v; saveSettings(); applyBrightness() }
+
+        override fun animationEnabled(): Boolean = animationOn
+        override fun setAnimationEnabled(v: Boolean) { animationOn = v; saveSettings() }
+        override fun language(): String = language
+        override fun setLanguage(v: String) { language = v; saveSettings() }
+        override fun renderScale(): Int = renderScale
+        override fun setRenderScale(v: Int) { renderScale = v.coerceIn(60, 120); saveSettings() }
+    }
+
+    private fun showMinigameAndroid() {
+        val symbols = listOf("👁", "🕯", "🔑", "🚪", "🩸", "📼")
+        val deck = (symbols + symbols).shuffled()
+        val grid = android.widget.GridLayout(this)
+        grid.columnCount = 4
+        grid.rowCount = 3
+        val buttons = ArrayList<android.widget.Button>()
+        val opened = ArrayList<Int>()
+        var matched = 0
+        var moves = 0
+        var dialog: AlertDialog? = null
+        for (i in deck.indices) {
+            val b = android.widget.Button(this)
+            b.text = "?"
+            b.textSize = 24f
+            b.setOnClickListener {
+                if (b.text != "?" || opened.contains(i)) return@setOnClickListener
+                b.text = deck[i]
+                opened.add(i)
+                if (opened.size == 2) {
+                    moves++
+                    val a = opened[0]; val c = opened[1]
+                    if (deck[a] == deck[c]) {
+                        buttons[a].setBackgroundColor(0xFF1E3A24.toInt())
+                        buttons[c].setBackgroundColor(0xFF1E3A24.toInt())
+                        matched += 2; opened.clear()
+                        if (matched == deck.size) {
+                            Toast.makeText(this, "全部配对成功！用了 $moves 步", Toast.LENGTH_LONG).show()
+                            dialog?.dismiss()
+                        }
+                    } else {
+                        b.postDelayed({
+                            buttons[a].text = "?"; buttons[c].text = "?"; opened.clear()
+                        }, 650)
+                    }
+                }
+            }
+            buttons.add(b)
+            grid.addView(b, android.widget.GridLayout.LayoutParams().apply {
+                width = dp(64); height = dp(64); setMargins(dp(4), dp(4), dp(4), dp(4))
+            })
+        }
+        dialog = AlertDialog.Builder(this)
+            .setTitle("小游戏 · 记忆回廊")
+            .setView(grid)
+            .setNegativeButton("退出", null)
+            .show()
+    }
+
+    private fun showAnnouncementAndroid() {
+        val msg = """后室卡牌之旅 v$APP_VERSION 更新公告
+
+下一版 1.0.0 将会是正式版。
+
+· 角色选择与主菜单重做，去除黑线，加入雾气与暗角
+· 战斗 HUD：预计承伤、怪物技能、受伤吼叫
+· 按钮弹动、主角摇晃、怪物呼吸动画
+· 教程重写为 6 页；新增「前室」新手关
+· 选项新增功率 / 分辨率 / 中英 / 动画开关
+· 怪物与卡牌重平衡，事件与怪物扩容
+· 无限模式异常因子、关卡顺序微调
+· 主菜单小游戏「记忆回廊」
+· 手柄支持：A 确认、B 返回、X 出牌、Y 结束回合、L1/R1 切目标
+· 修复点开卡牌后必须点原位置才能出牌"""
+        AlertDialog.Builder(this)
+            .setTitle("更新公告")
+            .setMessage(msg)
+            .setPositiveButton("知道了", null)
+            .show()
     }
 
     private fun beginGameFlow() {
@@ -836,6 +935,8 @@ class MainActivity : Activity() {
         override fun setSoundVolume(v: Int) { soundVol = v; saveSettings() }
 
         override fun brightnessValue(): Int = bright
+
+        override fun animationEnabled(): Boolean = animationOn
 
         override fun setBrightness(v: Int) { bright = v; saveSettings(); applyBrightness() }
     }

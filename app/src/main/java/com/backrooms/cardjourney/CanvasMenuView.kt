@@ -25,12 +25,20 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
         fun setSoundVolume(v: Int)
         fun brightness(): Int
         fun setBrightness(v: Int)
+        fun menuMinigame()
+        fun menuAnnouncement()
+        fun animationEnabled(): Boolean
+        fun setAnimationEnabled(v: Boolean)
+        fun language(): String
+        fun setLanguage(v: String)
+        fun renderScale(): Int
+        fun setRenderScale(v: Int)
     }
 
     var optionsOpen = false
         set(value) { field = value; invalidate() }
 
-    /** 教程：三页签 + 可滚动正文 */
+    /** 教程：6 页签 + 可滚动正文 */
     var tutorialOpen = false
     private var tutTab = 0
     private var tutScroll = 0
@@ -85,8 +93,10 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
         text.color = dim
         canvas.drawText("BACKROOMS CARD JOURNEY", sp(30f), sp(104f), text)
 
-        val items = listOf("开始", "继续", "选项", "退出")
-        var y = h * 0.5f - sp(52f)
+        val items = if (host.language() == "en")
+            listOf("Start · Prologue", "Continue", "Minigame", "Options", "Update News", "Exit")
+        else listOf("开始 · 前室教学", "继续", "小游戏 · 记忆回廊", "选项", "更新公告", "退出")
+        var y = h * 0.5f - sp(92f)
         for (i in items.indices) {
             val br = RectF(sp(24f), y, sp(24f) + sp(180f), y + sp(40f))
             paint.color = Color.argb(210, 20, 20, 20)
@@ -99,7 +109,7 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
             bold.textSize = sp(13f)
             bold.color = txt
             canvas.drawText(items[i], br.left + sp(18f), br.centerY() + sp(4.5f), bold)
-            y += sp(50f)
+            y += sp(46f)
         }
 
         text.textSize = sp(9.5f)
@@ -130,8 +140,9 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
     }
 
     private fun tabRect(r: RectF, i: Int): RectF {
-        val tw = (r.width() - sp(36f)) / 3f
-        val left = r.left + sp(12f) + i * (tw + sp(6f))
+        val n = Tutorial.pages.size.coerceAtLeast(1)
+        val tw = (r.width() - sp(24f) - (n - 1) * sp(4f)) / n
+        val left = r.left + sp(12f) + i * (tw + sp(4f))
         return RectF(left, r.top + sp(48f), left + tw, r.top + sp(76f))
     }
 
@@ -160,7 +171,7 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
             paint.color = Color.argb(150, 232, 197, 71)
             canvas.drawRoundRect(tr, sp(6f), sp(6f), paint)
             paint.style = Paint.Style.FILL
-            bold.textSize = sp(10.5f)
+            bold.textSize = sp(8f)
             bold.color = txt
             canvas.drawText(Tutorial.pages[i].tab, tr.centerX() - bold.measureText(Tutorial.pages[i].tab) / 2f, tr.centerY() + sp(4f), bold)
         }
@@ -193,7 +204,7 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
 
         bold.textSize = sp(9.5f)
         bold.color = dim
-        canvas.drawText("向下拖动正文可继续阅读 · 第 ${tutTab + 1}/3 篇", r.left + sp(16f), r.bottom - sp(16f), bold)
+        canvas.drawText("向下拖动正文可继续阅读 · 第 ${tutTab + 1}/${Tutorial.pages.size} 篇", r.left + sp(16f), r.bottom - sp(16f), bold)
         val close = RectF(r.right - sp(96f), r.bottom - sp(40f), r.right - sp(14f), r.bottom - sp(12f))
         paint.color = Color.argb(225, 30, 30, 30)
         canvas.drawRoundRect(close, sp(6f), sp(6f), paint)
@@ -242,6 +253,22 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
             canvas.drawCircle(kx, tr.centerY(), sp(6f), paint)
         }
 
+        val toggleLabels = listOf("动画", "语言", "分辨率")
+        val toggleValues = listOf(
+            if (host.animationEnabled()) "开" else "关",
+            if (host.language() == "en") "English" else "中文",
+            "${host.renderScale()}%"
+        )
+        for (i in 0 until 3) {
+            val tr = RectF(r.left + sp(22f), r.top + sp(224f) + i * sp(34f), r.right - sp(22f), r.top + sp(224f) + i * sp(34f) + sp(26f))
+            paint.color = Color.argb(230, 28, 28, 28)
+            canvas.drawRoundRect(tr, sp(5f), sp(5f), paint)
+            text.textSize = sp(10f); text.color = txt
+            canvas.drawText(toggleLabels[i], tr.left + sp(10f), tr.centerY() + sp(3.5f), text)
+            bold.textSize = sp(10f); bold.color = amber
+            canvas.drawText(toggleValues[i], tr.right - bold.measureText(toggleValues[i]) - sp(10f), tr.centerY() + sp(3.5f), bold)
+        }
+
         val back = RectF(r.right - sp(104f), r.bottom - sp(46f), r.right - sp(18f), r.bottom - sp(14f))
         paint.color = Color.argb(220, 26, 26, 26)
         canvas.drawRoundRect(back, sp(6f), sp(6f), paint)
@@ -271,7 +298,7 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
                 if (dy < -sp(10f)) { tutScroll += 1; tutDragY = y; invalidate() }
             }
             if (e.action == MotionEvent.ACTION_UP || e.action == MotionEvent.ACTION_DOWN) {
-                for (i in 0 until 3) {
+                for (i in Tutorial.pages.indices) {
                     if (inR(x, y, tabRect(r, i))) { tutTab = i; tutScroll = 0; invalidate(); return true }
                 }
                 val close = RectF(r.right - sp(96f), r.bottom - sp(40f), r.right - sp(14f), r.bottom - sp(12f))
@@ -301,6 +328,17 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
             }
             if (e.action == MotionEvent.ACTION_UP) dragging = -1
             if (e.action == MotionEvent.ACTION_DOWN) {
+                for (i in 0 until 3) {
+                    val tr = RectF(r.left + sp(22f), r.top + sp(224f) + i * sp(34f), r.right - sp(22f), r.top + sp(224f) + i * sp(34f) + sp(26f))
+                    if (inR(x, y, tr)) {
+                        when (i) {
+                            0 -> host.setAnimationEnabled(!host.animationEnabled())
+                            1 -> host.setLanguage(if (host.language() == "en") "zh" else "en")
+                            else -> host.setRenderScale(if (host.renderScale() >= 100) 80 else host.renderScale() + 10)
+                        }
+                        invalidate(); return true
+                    }
+                }
                 val back = RectF(r.right - sp(104f), r.bottom - sp(46f), r.right - sp(18f), r.bottom - sp(14f))
                 if (x >= back.left && x <= back.right && y >= back.top && y <= back.bottom) {
                     optionsOpen = false
@@ -319,21 +357,23 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
             invalidate()
             return true
         }
-        var top = height.toFloat() * 0.5f - sp(52f)
-        val order = listOf("start", "cont", "opts", "exit")
+        var top = height.toFloat() * 0.5f - sp(92f)
+        val order = listOf("start", "cont", "mini", "opts", "news", "exit")
         for (k in order) {
-            val br = RectF(sp(24f), top, sp(24f) + sp(180f), top + sp(40f))
+            val br = RectF(sp(24f), top, sp(24f) + sp(180f), top + sp(38f))
             if (x >= br.left && x <= br.right && y >= br.top && y <= br.bottom) {
                 when (k) {
                     "start" -> host.menuStartGame()
                     "cont" -> host.menuContinueGame()
+                    "mini" -> host.menuMinigame()
                     "opts" -> optionsOpen = true
+                    "news" -> host.menuAnnouncement()
                     "exit" -> host.menuExitApp()
                 }
                 invalidate()
                 return true
             }
-            top += sp(50f)
+            top += sp(46f)
         }
         return true
     }

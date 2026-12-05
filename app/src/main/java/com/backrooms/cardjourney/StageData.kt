@@ -38,7 +38,15 @@ data class Stage(
 )
 
 object StageLibrary {
-    val stages: List<Stage> = listOf(
+    /** 前室：进入后室之前的现实世界，作为强制新手关 */
+    val prologue = Stage(
+        -1, "前室 · 现实", "你还没有掉进后室——先在这里学会怎么活下去",
+        GoalType.KILL_ALL, 2, 9, 14, 4, 0,
+        0xFFE8E2D0.toInt(), 0xFF9E9E8A.toInt(), 2,
+        theme = 0, paletteShift = 501
+    )
+
+    private val rawStages: List<Stage> = listOf(
         Stage(0, "Level 0 · 大厅", "潮湿的地毯与永不停歇的荧光灯", GoalType.SEARCH, 40, 3, 16, 5, 8, 0xFFFFFFCC.toInt(), 0xFFD4C485.toInt(), theme = 0),
         Stage(1, "Level 1 · 仓库", "无尽的货架与堆叠的纸箱", GoalType.SEARCH, 55, 3, 20, 6, 9, 0xFFBDBDBD.toInt(), 0xFF757575.toInt(), theme = 1),
         Stage(2, "Level 2 · 管道", "狭窄的通风管道充满回音", GoalType.KILL_ALL, 3, 2, 18, 6, 10, 0xFF424242.toInt(), 0xFF8D6E63.toInt(), theme = 1),
@@ -70,6 +78,25 @@ object StageLibrary {
         Stage(28, "Level 28 · 梦境", "你分不清这是梦还是现实", GoalType.SURVIVE, 26, 3, 72, 20, 36, 0xFFE1BEE7.toInt(), 0xFF4A148C.toInt(), isolation = true, theme = 5),
         Stage(29, "Level 29 · 深渊", "后室的最底层，也是最后的机会", GoalType.BOSS, 1, 5, 220, 22, 50, 0xFF000000.toInt(), 0xFFB71C1C.toInt(), isolation = true, theme = 2)
     )
+
+    /** 后段关卡轻微打乱顺序：保留层级感，但不再严格按编号排 */
+    private val lateOrder = listOf(21, 25, 22, 27, 23, 26, 24, 28, 29)
+
+    private val balanced: List<Stage> = rawStages.mapIndexed { i, st ->
+        // 前期怪更硬一点、后期不再指数爆炸；攻击成长放缓，避免后期一击必死
+        st.copy(
+            monsterHp = (st.monsterHp * 1.10 + 6).toInt(),
+            monsterAtk = (st.monsterAtk * 0.80 + 2).toInt()
+        )
+    }
+
+    val stages: List<Stage> = balanced.mapIndexed { i, st ->
+        if (i < 21) st.copy(index = i)
+        else {
+            val src = balanced[lateOrder[i - 21]]
+            src.copy(index = i)
+        }
+    }
 
     /** 无限模式专属：第 7、14、21… 轮是「!」，第 11、22、33… 轮是「!-!」 */
     /** 清空怪物后的休整层：不刷怪、只给奖励与喘息 */

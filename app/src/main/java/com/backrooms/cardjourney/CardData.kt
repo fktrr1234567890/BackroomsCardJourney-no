@@ -107,43 +107,43 @@ object CardLibrary {
                 var d = ""
                 when (cat) {
                     CardCategory.FOOD -> {
-                        v1 = 5 + i % 30
-                        v2 = 1 + i % 12
+                        v1 = 4 + i % 16
+                        v2 = 1 + i % 6
                         d = "恢复 $v1 生命，$v2 理智"
                     }
                     CardCategory.REST -> {
-                        v1 = 3 + i % 14
+                        v1 = 3 + i % 10
                         v2 = 1 + i % 3
                         d = "恢复 $v1 生命，+$v2 行动力"
                     }
                     CardCategory.UTILITY -> {
-                        v1 = 6 + i % 26
-                        v2 = 1 + i % 6
+                        v1 = 4 + i % 14
+                        v2 = 1 + i % 3
                         d = "进度 +$v1，+$v2 金币"
                     }
                     CardCategory.COMBAT -> {
-                        v1 = 4 + i % 30
-                        v2 = 2 + i % 12
+                        v1 = 3 + i % 16
+                        v2 = 1 + i % 6
                         d = "造成 $v1 伤害，进度 +$v2"
                     }
                     CardCategory.DEFENSE -> {
-                        v1 = 4 + i % 22
-                        v2 = 1 + i % 6
+                        v1 = 3 + i % 14
+                        v2 = 1 + i % 5
                         d = "+$v1 护盾，恢复 $v2 生命"
                     }
                     CardCategory.MOVEMENT -> {
-                        v1 = 5 + i % 22
+                        v1 = 4 + i % 12
                         v2 = 1 + i % 4
                         d = "进度 +$v1，闪避 $v2 回合"
                     }
                     CardCategory.MENTAL -> {
-                        v1 = 4 + i % 20
-                        v2 = 2 + i % 14
+                        v1 = 4 + i % 12
+                        v2 = 2 + i % 8
                         d = "恢复 $v1 理智，进度 +$v2"
                     }
                     CardCategory.TRADE -> {
-                        v1 = 2 + i % 9
-                        v2 = 1 + i % 8
+                        v1 = 2 + i % 6
+                        v2 = 1 + i % 6
                         d = "+$v1 金币，进度 +$v2"
                     }
                 }

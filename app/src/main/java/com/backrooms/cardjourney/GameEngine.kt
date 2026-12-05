@@ -31,8 +31,6 @@ data class GameEvent(
     val tag: String = "weird"
 )
 
-
-
 class GameEngine {
     companion object {
         // 每回合补牌目标张数：只补 1 张会让 3 点行动力长期空转
@@ -85,6 +83,11 @@ class GameEngine {
     /** 静默：下一回合行动力 -1 */
     var silenced = false
 
+    /** 正在前室新手关 */
+    var prologue = false
+    /** 无限模式异常因子：每 4 轮抽取一次，改变玩法 */
+    var anomaly = ""
+
     var currentChar: PlayerChar? = null
     var activeEvent: GameEvent? = null
     var specialStageName = ""
@@ -134,21 +137,24 @@ class GameEngine {
         PlayerChar(11, "无限行者", "无限模式解锁", 100, 20, true, -2)
     )
 
-    private val monsterNames = listOf("窃皮者", "猎犬", "无面者", "笑魇", "蠕虫", "派对客", "死亡飞蛾", "巢蛛", "爬行者", "盲者")
+    private val monsterNames = listOf("窃皮者", "猎犬", "无面者", "笑魇", "蠕虫", "派对客", "死亡飞蛾", "巢蛛", "爬行者", "盲者",
+        "徘徊者", "剥皮匠", "低语者", "潮汐怪", "灯下影", "无灯人", "墙面", "腐蚀犬", "空壳", "回声")
     private val monsterSkills = listOf(
         "无", "无", "无", "吸血", "反伤", "狂暴", "连击", "破甲", "回血", "自爆", "噬魂",
-        "腐蚀", "恐惧", "护盾", "分裂", "召唤", "静默"
+        "腐蚀", "恐惧", "护盾", "分裂", "召唤", "静默", "尖啸", "噬理智", "再生", "群集"
     )
 
     private val evtPlaces = listOf(
         "潮湿的角落", "废弃的箱子", "昏暗的走廊", "破裂的镜子", "生锈的管道",
         "停摆的电梯", "长满霉斑的储物间", "被水淹的半层", "挂满旧照片的过道", "没有出口的楼梯间",
-        "嗡嗡作响的配电房", "铺满地毯的放映厅"
+        "嗡嗡作响的配电房", "铺满地毯的放映厅", "没有窗户的儿童房", "挂满风铃的天花板",
+        "积水的电梯井", "贴满符纸的隔间", "永远在播放广告的电视墙", "散落玩具的走廊"
     )
     private val evtActions = listOf(
         "你发现了一个背包", "你听到了诡异的低语", "一阵阴风吹过", "你踢到了一个硬物", "一扇门突然打开",
         "墙上的钟倒着走", "地上的水洼映出另一个你", "远处传来拖拽声", "有人在你背后轻声数数", "灯忽然全灭了",
-        "一张纸条从门缝塞进来", "空气突然变得很甜"
+        "一张纸条从门缝塞进来", "空气突然变得很甜", "墙里有人敲了三下", "你听见自己的名字被叫到",
+        "天花板上滴下温热的液体", "所有的门同时关上", "广播开始倒放", "镜子里多了一个人"
     )
 
     // 事件结果同时包含正负两条分支，不再用 r[1]>0 猜正负、也不再对 hp 二次取反
@@ -169,7 +175,13 @@ class GameEngine {
         EvtResult(-6, 12, 8, -6, "你从一具尸体上翻出了东西。", 0, 0, "weird"),
         EvtResult(0, 0, 0, -14, "那面镜子里的你没有跟着你走。", 0, 0, "bad"),
         EvtResult(10, 0, 0, 8, "有人留下了半壶还温的水。", 3, 0, "good"),
-        EvtResult(-10, 0, 12, 0, "门在你身后关上，前进是唯一的路。", 0, 0, "weird")
+        EvtResult(-10, 0, 12, 0, "门在你身后关上，前进是唯一的路。", 0, 0, "weird"),
+        EvtResult(0, 0, 18, 4, "你沿着声音找到一条向下的楼梯。", 5, 0, "good"),
+        EvtResult(-12, 6, 0, -8, "那东西擦着你的肩膀过去了。", 0, 0, "bad"),
+        EvtResult(0, 0, 0, 12, "你想起一件很久以前的小事，心静了下来。", 0, 1, "good"),
+        EvtResult(-4, 18, 10, 0, "你从一个看不见脸的商人手里换了点东西。", 0, 0, "weird"),
+        EvtResult(0, 0, -20, -6, "走廊折叠了，你回到原地。", 0, 0, "bad"),
+        EvtResult(14, 0, 0, -4, "你喝下了一瓶没有标签的水。", 2, 0, "weird")
     )
 
     val allEvents = mutableListOf<GameEvent>()
@@ -189,7 +201,8 @@ class GameEngine {
     }
 
     val stage: Stage
-        get() = overrideStage
+        get() = if (prologue) StageLibrary.prologue
+            else overrideStage
             ?: if (infiniteMode) StageLibrary.infinite(score)
             else StageLibrary.stages[levelIndex.coerceIn(0, StageLibrary.stages.size - 1)]
 
@@ -213,7 +226,9 @@ class GameEngine {
             inventory.add(ItemLibrary.random(1)[0])
         }
         pendingNpc = null
-        startStage(0)
+        prologue = true
+        anomaly = ""
+        startStage(-1)
     }
 
     fun startStage(idx: Int) {
@@ -221,7 +236,7 @@ class GameEngine {
         val s = stage
         // 只要进了新关，就说明这一局还在继续，通关标记必须清掉
         finishedAll = false
-        val base = if (infiniteMode) 30 + score else idx
+        val base = if (prologue) 0 else if (infiniteMode) 30 + score else idx
         val charHp = currentChar?.maxHpBonus ?: 0
         maxHp = 100 + base * 4 + charHp
         hp = maxHp
@@ -243,6 +258,7 @@ class GameEngine {
         offerRerolls = 0
         offersTurn = -1
         threat = 0.0
+        if (prologue) anomaly = ""
         attacks.clear()
         animating = false
         clearedByWipe = false
@@ -311,9 +327,12 @@ class GameEngine {
         val nm = monsterNames.random()
         val sk = monsterSkills.random()
         // 威胁值来自玩家出过的牌：越猛出牌，后续怪越硬
-        val scale = (threatScale() + threat * 0.10).coerceIn(0.65, 2.6)
-        val hp = (s.monsterHp * scale).toInt().coerceAtLeast(1)
-        val atk = (s.monsterAtk * (1.0 + threat * 0.06)).toInt().coerceAtLeast(1)
+        // 难度不再随出牌数量指数上升：上限 1.7 倍，攻击成长也减半
+        val scale = (threatScale() + threat * 0.06).coerceIn(0.7, 1.7)
+        var hp = (s.monsterHp * scale).toInt().coerceAtLeast(1)
+        if (anomaly == "迷雾") hp = (hp * 1.25).toInt()
+        var atk = (s.monsterAtk * (1.0 + threat * 0.03)).toInt().coerceAtLeast(1)
+        if (anomaly == "血月") atk += 2
         monsters.add(Monster(nm, hp, hp, atk, sk))
         message = if (hp > s.monsterHp) "有东西从黑暗里挤了出来" else "有什么东西在靠近"
     }
@@ -322,7 +341,8 @@ class GameEngine {
     fun spawnWave(extra: Int = 0) {
         if (stage.isSpecialStage || stage.noSpawn) return
         val bonus = (threat * 0.25).toInt()
-        val count = (2 + bonus + extra).coerceIn(1, 3)
+        // 场上怪物数量增加：基础 2~4 只，让战斗更像“被包围”
+        val count = (2 + bonus + extra + (if (turn > 12) 1 else 0)).coerceIn(2, 4)
         repeat(count) { if (monsters.size < MAX_MONSTERS) spawnMonster() }
     }
 
@@ -388,7 +408,6 @@ class GameEngine {
                     }
                     if (c.skill == "处决" && monsters[idx].hp <= monsters[idx].maxHp * 0.3) {
                         monsters.removeAt(idx)
-                        if (monsters.isEmpty()) target = 0 else target = target.coerceIn(0, monsters.size - 1)
                         message = "处决！"
                         checkState(); return true
                     }
@@ -492,6 +511,10 @@ class GameEngine {
             }
             message = m.name + " 裂成了碎片！"
         }
+        if (m.skill == "群集" && monsters.size < MAX_MONSTERS && Math.random() < 0.5) {
+            val hp = (m.maxHp / 4).coerceAtLeast(5)
+            monsters.add(Monster(m.name + "·群集", hp, hp, (m.atk / 2).coerceAtLeast(1), "无"))
+        }
         if (monsters.isEmpty()) target = 0 else target = target.coerceIn(0, monsters.size - 1)
     }
 
@@ -517,6 +540,9 @@ class GameEngine {
             if (m.skill == "连击") atk += m.atk / 2
             if (m.skill == "吸血") m.hp = min(m.maxHp, m.hp + m.atk / 2)
             if (m.skill == "回血") m.hp = min(m.maxHp, m.hp + 10)
+            if (m.skill == "再生") m.hp = min(m.maxHp, m.hp + 4)
+            if (m.skill == "尖啸") sanity = max(0, sanity - 2)
+            if (m.skill == "噬理智") sanity = max(0, sanity - atk / 2)
             if (m.skill == "噬魂") sanity = max(0, sanity - 3)
             if (m.skill == "腐蚀") pendingCorrosive = true
             if (m.skill == "恐惧") pendingFear = true
@@ -567,6 +593,8 @@ class GameEngine {
         offerCards.clear()
         offerRerolls = 0
         if (turn % 2 == 0) sanity = max(0, sanity - 1)
+        if (anomaly == "低语回廊") sanity = max(0, sanity - 2)
+        if (anomaly == "静电干扰" && turn % 3 == 0) ap = max(0, ap - 1)
 
         // 每回合结束都会继续刷怪（特殊层级不刷）
         spawnWave()
@@ -586,6 +614,18 @@ class GameEngine {
     }
 
     /** 兼容旧调用：一次完成（测试与不需要动画的场合） */
+    /** 给 UI 用的“本回合预计承伤”，让战斗可读 */
+    fun previewIncoming(): Int = monsters.sumOf { if (it.skill == "破甲") it.atk else max(0, it.atk - 0) }
+
+    fun anomalyDesc(): String = when (anomaly) {
+        "血月" -> "血月：所有怪物攻击 +2"
+        "低语回廊" -> "低语回廊：每回合额外流失 2 理智"
+        "贪婪商人" -> "贪婪商人：商人必出现，但价格 +30%"
+        "迷雾" -> "迷雾：怪物血量 +25%"
+        "静电干扰" -> "静电干扰：每 3 回合行动力 -1"
+        else -> ""
+    }
+
     fun endTurn(): Int {
         val r = beginTurnEnd()
         if (r != 0) return r
@@ -597,7 +637,9 @@ class GameEngine {
         pendingMerchant = false
         merchantStock.clear()
         if (force || Math.random() < MERCHANT_CHANCE) {
-            merchantStock.addAll(EquipmentLibrary.random(3))
+            merchantStock.addAll(EquipmentLibrary.random(3).map {
+                if (anomaly == "贪婪商人") it.copy(price = (it.price * 1.3).toInt()) else it
+            })
             pendingMerchant = true
         }
     }
@@ -677,8 +719,16 @@ class GameEngine {
     fun advance() {
         cleared = false
         finishedAll = false
+        if (prologue) {
+            prologue = false
+            anomaly = ""
+            startStage(0)
+            message = "你掉进了后室。真正的旅程开始了。"
+            return
+        }
         // 1) 刚清空一层 → 先去休整层（无限模式本身就有 ! 层，不再额外插休整层）
-        if (clearedByWipe && !infiniteMode && overrideStage == null) {
+        // 不再每次清场都送休整层：约一半概率，避免“秒怪→奖励层”的循环
+        if (clearedByWipe && !infiniteMode && overrideStage == null && (levelIndex % 2 == 0 || Math.random() < 0.35)) {
             startBonusStage()
             return
         }
@@ -688,6 +738,7 @@ class GameEngine {
         }
         if (infiniteMode) {
             score++
+            if (score % 4 == 0) anomaly = listOf("血月", "低语回廊", "贪婪商人", "迷雾", "静电干扰").random()
             pendingStageIndex = levelIndex
             val next = StageLibrary.infinite(score)
             if (next.isSpecialStage) {

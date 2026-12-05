@@ -39,6 +39,7 @@ class GameBoardView(
         fun setSoundVolume(v: Int)
         fun brightnessValue(): Int
         fun setBrightness(v: Int)
+        fun animationEnabled(): Boolean
     }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -58,6 +59,12 @@ class GameBoardView(
     private var tutScroll = 0
     private var tutDragY = -1f
     private var attackAnim = false
+    private var pulse = 0f
+    private var lastHp = 100
+    private val lastMonsterHp = HashMap<String, Int>()
+    private val tone by lazy {
+        try { android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 70) } catch (e: Exception) { null }
+    }
     private var attackStart = 0L
     private var optDrag = -1
     private var bagOpen = false
@@ -114,14 +121,21 @@ class GameBoardView(
 
         drawHud(canvas, w, h)
         drawMonsters(canvas, w, h)
+        drawCombatHud(canvas, w, h)
+        drawPlayerFigure(canvas, w, h)
         drawEventBar(canvas, w, h)
         drawHand(canvas, w, h)
         drawBottomBar(canvas, w, h)
+        drawHorror(canvas, w, h)
 
         if (bagOpen) drawBag(canvas, w, h)
         if (menuOpen) drawMenu(canvas, w, h)
         if (optionsOpen) drawOptions(canvas, w, h)
         if (tutorialOpen) drawTutorial(canvas, w, h)
+        if (host.animationEnabled()) {
+            pulse += 0.08f
+            postInvalidateOnAnimation()
+        }
     }
 
     private fun chip(canvas: Canvas, x: Float, y: Float, label: String, color: Int): Float {
@@ -157,7 +171,7 @@ class GameBoardView(
         // 右上轮回/层级
         bold.textSize = sp(13f)
         bold.color = amber
-        val round = if (engine.infiniteMode) "第 ${engine.score + 1} 轮回" else "第 ${engine.levelIndex + 1}/30 层"
+        val round = if (engine.prologue) "前室 · 教学关" else if (engine.infiniteMode) "第 ${engine.score + 1} 轮回" else "第 ${engine.levelIndex + 1}/30 层"
         canvas.drawText(round, w - sp(16f) - bold.measureText(round), sp(28f), bold)
         text.textSize = sp(9f)
         text.color = Color.parseColor("#B0B0B0")
@@ -238,7 +252,9 @@ class GameBoardView(
         canvas.drawText("场上 ${ms.size} 只", sp(14f), sp(92f), text)
         for (i in 0 until n) {
             val m = ms[i]
-            val r = monsterRect(i, n, w, h)
+            val base = monsterRect(i, n, w, h)
+            val sway = if (host.animationEnabled()) (kotlin.math.sin(pulse + i * 1.3f) * sp(2.5f)) else 0f
+            val r = RectF(base.left, base.top + sway, base.right, base.bottom + sway)
             val selected = engine.target == i
             paint.color = Color.argb(if (selected) 60 else 24, 0, 0, 0)
             canvas.drawRoundRect(RectF(r.left - sp(8f), r.top - sp(8f), r.right + sp(8f), r.bottom + sp(8f)), sp(10f), sp(10f), paint)
@@ -288,6 +304,114 @@ class GameBoardView(
             text.color = Color.parseColor("#AAAAAA")
             val stat = "${m.hp}/${m.maxHp} · 攻${m.atk} · ${m.skill}"
             canvas.drawText(stat, r.centerX() - text.measureText(stat) / 2f, barY + sp(15f), text)
+        }
+    }
+
+    /** 战斗可读性：预计承伤、护盾、异常因子、手柄提示 */
+    private fun drawCombatHud(canvas: Canvas, w: Float, h: Float) {
+        val incoming = engine.previewIncoming()
+        val bw = min(w - sp(32f), sp(560f))
+        val r = RectF(w / 2f - bw / 2f, h - sp(240f), w / 2f + bw / 2f, h - sp(214f))
+        paint.color = Color.argb(170, 8, 8, 8)
+        canvas.drawRoundRect(r, sp(7f), sp(7f), paint)
+        text.textSize = sp(9f)
+        text.color = if (incoming >= engine.hp) Color.parseColor("#F06A6A") else Color.parseColor("#C8C8C8")
+        val t = "预计承伤 $incoming · 盾 ${engine.shield} · 闪避 ${engine.dodge} · L1/R1 切目标 · Y 结束回合"
+        var d = t
+        while (text.measureText(d) > r.width() - sp(12f) && d.length > 8) d = d.substring(0, d.length - 2)
+        canvas.drawText(d, r.left + sp(8f), r.centerY() + sp(3f), text)
+        if (engine.anomaly.isNotEmpty()) {
+            text.textSize = sp(8f)
+            text.color = Color.parseColor("#E09A4A")
+            canvas.drawText(engine.anomaly, r.right - text.measureText(engine.anomaly) - sp(6f), r.top - sp(4f), text)
+        }
+    }
+
+    /** 主角：走路时双腿摆动，受伤时抖动 */
+    private fun drawPlayerFigure(canvas: Canvas, w: Float, h: Float) {
+        val cx = sp(34f) + if (System.currentTimeMillis() < lastHurtUntil) (Math.random().toFloat() * sp(4f) - sp(2f)) else 0f
+        val cy = h - sp(236f)
+        val leg = if (host.animationEnabled()) kotlin.math.sin(pulse * 1.7f) * sp(4f) else 0f
+        paint.strokeWidth = sp(3f)
+        paint.color = Color.argb(220, 30, 30, 32)
+        canvas.drawLine(cx - sp(4f), cy + sp(12f), cx - sp(5f) + leg, cy + sp(22f), paint)
+        canvas.drawLine(cx + sp(4f), cy + sp(12f), cx + sp(5f) - leg, cy + sp(22f), paint)
+        paint.color = Color.argb(230, 26, 26, 28)
+        canvas.drawRoundRect(RectF(cx - sp(7f), cy - sp(4f), cx + sp(7f), cy + sp(14f)), sp(5f), sp(5f), paint)
+        paint.color = Color.parseColor("#C8C0A8")
+        canvas.drawCircle(cx, cy - sp(10f), sp(6f), paint)
+        paint.color = red
+        canvas.drawCircle(cx - sp(2f), cy - sp(11f), sp(1.2f), paint)
+        canvas.drawCircle(cx + sp(2f), cy - sp(11f), sp(1.2f), paint)
+        text.textSize = sp(7f); text.color = Color.parseColor("#909090")
+        canvas.drawText("你", cx - sp(4f), cy + sp(32f), text)
+    }
+
+    /** 恐怖氛围：底部/两侧压暗 + 呼吸闪烁，不画黑边 */
+    private fun drawHorror(canvas: Canvas, w: Float, h: Float) {
+        paint.shader = android.graphics.LinearGradient(0f, h * 0.55f, 0f, h, intArrayOf(Color.TRANSPARENT, Color.argb(95, 0, 0, 0)), null, android.graphics.Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, h * 0.55f, w, h, paint)
+        paint.shader = null
+        val flick = (0.5f + 0.5f * kotlin.math.sin(pulse * 1.3f))
+        if (flick > 0.85f) {
+            paint.color = Color.argb(10, 255, 255, 255)
+            canvas.drawRect(0f, 0f, w, h, paint)
+        }
+        if (host.animationEnabled()) {
+            for (m in engine.monsters) {
+                val old = lastMonsterHp[m.name]
+                if (old != null && m.hp < old) { roar(); break }
+            }
+        }
+        lastMonsterHp.clear()
+        for (m in engine.monsters) lastMonsterHp[m.name] = m.hp
+        if (engine.hp < lastHp) lastHurtUntil = System.currentTimeMillis() + 350
+        lastHp = engine.hp
+    }
+
+    private fun roar() {
+        try { tone?.startTone(android.media.ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 320) } catch (e: Exception) {}
+    }
+
+    private var lastHurtUntil = 0L
+
+    /** 手柄映射：A 出牌/确认、B 返回、X 预览、Y 结束回合、L1/R1 切目标 */
+    fun handleGamepad(keyCode: Int): Boolean {
+        return when (keyCode) {
+            android.view.KeyEvent.KEYCODE_BUTTON_A -> {
+                if (previewCard in engine.hand.indices) {
+                    val idx = previewCard; previewCard = -1
+                    if (engine.playCard(idx)) host.boardAfterAction() else invalidate()
+                } else if (engine.hand.isNotEmpty()) previewCard = 0
+                invalidate(); true
+            }
+            android.view.KeyEvent.KEYCODE_BUTTON_X -> {
+                if (engine.hand.isNotEmpty()) { previewCard = (previewCard + 1) % engine.hand.size; invalidate() }
+                true
+            }
+            android.view.KeyEvent.KEYCODE_BUTTON_Y -> { host.boardEndTurn(); true }
+            android.view.KeyEvent.KEYCODE_BUTTON_B -> {
+                if (tutorialOpen || optionsOpen) { tutorialOpen = false; optionsOpen = false; invalidate() }
+                else { menuOpen = true; invalidate() }
+                true
+            }
+            android.view.KeyEvent.KEYCODE_BUTTON_L1 -> {
+                if (engine.monsters.isNotEmpty()) engine.target = (engine.target - 1 + engine.monsters.size) % engine.monsters.size
+                invalidate(); true
+            }
+            android.view.KeyEvent.KEYCODE_BUTTON_R1 -> {
+                if (engine.monsters.isNotEmpty()) engine.target = (engine.target + 1) % engine.monsters.size
+                invalidate(); true
+            }
+            android.view.KeyEvent.KEYCODE_BUTTON_L2 -> {
+                if (engine.hand.isNotEmpty()) { previewCard = (previewCard - 1 + engine.hand.size) % engine.hand.size; invalidate() }
+                true
+            }
+            android.view.KeyEvent.KEYCODE_BUTTON_R2 -> {
+                if (engine.hand.isNotEmpty()) { previewCard = (previewCard + 1) % engine.hand.size; invalidate() }
+                true
+            }
+            else -> false
         }
     }
 
@@ -600,8 +724,9 @@ class GameBoardView(
     }
 
     private fun tutTabRect(r: RectF, i: Int): RectF {
-        val tw = (r.width() - sp(36f)) / 3f
-        val left = r.left + sp(12f) + i * (tw + sp(6f))
+        val n = Tutorial.pages.size.coerceAtLeast(1)
+        val tw = (r.width() - sp(24f) - (n - 1) * sp(4f)) / n
+        val left = r.left + sp(12f) + i * (tw + sp(4f))
         return RectF(left, r.top + sp(48f), left + tw, r.top + sp(76f))
     }
 
@@ -630,6 +755,7 @@ class GameBoardView(
             paint.style = Paint.Style.FILL
             bold.textSize = sp(10.5f)
             bold.color = txt
+            bold.textSize = sp(8f)
             canvas.drawText(Tutorial.pages[i].tab, tr.centerX() - bold.measureText(Tutorial.pages[i].tab) / 2f, tr.centerY() + sp(4f), bold)
         }
         val page = Tutorial.pages[tutTab]
@@ -657,7 +783,7 @@ class GameBoardView(
         }
         bold.textSize = sp(9.5f)
         bold.color = dim
-        canvas.drawText("向下拖动正文可继续阅读 · 第 ${tutTab + 1}/3 篇", r.left + sp(16f), r.bottom - sp(16f), bold)
+        canvas.drawText("向下拖动正文可继续阅读 · 第 ${tutTab + 1}/${Tutorial.pages.size} 篇", r.left + sp(16f), r.bottom - sp(16f), bold)
         val close = RectF(r.right - sp(96f), r.bottom - sp(40f), r.right - sp(14f), r.bottom - sp(12f))
         paint.color = Color.argb(225, 30, 30, 30)
         canvas.drawRoundRect(close, sp(6f), sp(6f), paint)
@@ -822,7 +948,7 @@ class GameBoardView(
                 if (dy < -sp(10f)) { tutScroll += 1; tutDragY = y; invalidate() }
             }
             if (e.action == MotionEvent.ACTION_DOWN || e.action == MotionEvent.ACTION_UP) {
-                for (i in 0 until 3) if (inR(x, y, tutTabRect(r, i))) { tutTab = i; tutScroll = 0; invalidate(); return true }
+                for (i in Tutorial.pages.indices) if (inR(x, y, tutTabRect(r, i))) { tutTab = i; tutScroll = 0; invalidate(); return true }
                 val close = RectF(r.right - sp(96f), r.bottom - sp(40f), r.right - sp(14f), r.bottom - sp(12f))
                 if (e.action == MotionEvent.ACTION_DOWN && inR(x, y, close)) { tutorialOpen = false; invalidate() }
             }
@@ -951,12 +1077,24 @@ class GameBoardView(
             host.boardAfterAction()
             return true
         }
+        // 预览牌被画在屏幕中央：触摸必须命中这张放大牌，而不是它原来的位置
+        if (previewCard in engine.hand.indices) {
+            val cw = sp(88f); val chh = sp(132f)
+            val pr = RectF(width / 2f - cw / 2f, height - sp(238f), width / 2f + cw / 2f, height - sp(238f) + chh)
+            if (inR(x, y, pr)) {
+                val idx = previewCard
+                previewCard = -1
+                if (engine.playCard(idx)) host.boardAfterAction() else invalidate()
+                return true
+            }
+        }
         val hn = engine.hand.size
         for (i in hn - 1 downTo 0) {
             if (inR(x, y, cardRect(i, hn, width.toFloat(), height.toFloat()))) {
                 if (previewCard == i) {
                     previewCard = -1
-                    if (engine.playCard(i)) host.boardAfterAction() else invalidate()
+                    try { tone?.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 60) } catch (e: Exception) {}
+                if (engine.playCard(i)) host.boardAfterAction() else invalidate()
                 } else {
                     previewCard = i
                     invalidate()
