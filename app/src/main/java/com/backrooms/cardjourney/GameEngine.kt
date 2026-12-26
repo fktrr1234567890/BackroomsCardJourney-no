@@ -233,6 +233,8 @@ class GameEngine {
 
     fun startStage(idx: Int) {
         levelIndex = idx
+        // 只要明确进入 >=0 的正式关卡，就退出前室教学
+        if (idx >= 0) prologue = false
         val s = stage
         // 只要进了新关，就说明这一局还在继续，通关标记必须清掉
         finishedAll = false
@@ -728,7 +730,7 @@ class GameEngine {
         }
         // 1) 刚清空一层 → 先去休整层（无限模式本身就有 ! 层，不再额外插休整层）
         // 不再每次清场都送休整层：约一半概率，避免“秒怪→奖励层”的循环
-        if (clearedByWipe && !infiniteMode && overrideStage == null && (levelIndex % 2 == 0 || Math.random() < 0.35)) {
+        if (clearedByWipe && !infiniteMode && overrideStage == null && levelIndex % 3 == 0) {
             startBonusStage()
             return
         }

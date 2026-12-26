@@ -163,8 +163,20 @@ object CardLibrary {
                     else -> 5
                 }
                 // 稀有度越高的牌附带额外机制与幸运度：幸运影响暴击、掉落与事件走向
-                val luck = if (adjIdx < 9) 0 else (adjIdx % 4) + 1
-                val skill = if (adjIdx < 9) "" else when (cat) {
+                val fallbackSkills = when (cat) {
+                    CardCategory.FOOD -> listOf("净化", "回响")
+                    CardCategory.REST -> listOf("时停", "回溯")
+                    CardCategory.UTILITY -> listOf("巧手", "藏匿", "回溯")
+                    CardCategory.MOVEMENT -> listOf("疾行", "闪避", "回溯")
+                    CardCategory.MENTAL -> listOf("净化", "回响")
+                    CardCategory.TRADE -> listOf("掠夺", "议价")
+                    CardCategory.DEFENSE -> listOf("反震", "坚壁")
+                    CardCategory.COMBAT -> listOf("连击", "撕裂", "回响")
+                    else -> emptyList()
+                }
+                val fallbackSkill = fallbackSkills[(i / 25) % fallbackSkills.size.coerceAtLeast(1)]
+                val luck = if (adjIdx < 9) { if (fallbackSkill.isNotEmpty()) 1 else 0 } else (adjIdx % 4) + 1
+                val skill = if (adjIdx < 9 && (i / 25) % 2 == 0) fallbackSkill else when (cat) {
                     CardCategory.COMBAT -> listOf(
                         "", "连击", "吸血", "撕裂", "献祭", "赌徒", "连锁", "转化", "共鸣", "处决", "诅咒", "熵增"
                     )[adjIdx % 12]

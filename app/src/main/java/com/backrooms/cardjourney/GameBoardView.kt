@@ -40,6 +40,7 @@ class GameBoardView(
         fun brightnessValue(): Int
         fun setBrightness(v: Int)
         fun animationEnabled(): Boolean
+        fun language(): String
     }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -60,6 +61,8 @@ class GameBoardView(
     private var tutDragY = -1f
     private var attackAnim = false
     private var pulse = 0f
+    private var powerMode = "均衡"
+    fun setPowerMode(mode: String) { powerMode = mode; invalidate() }
     private var lastHp = 100
     private val lastMonsterHp = HashMap<String, Int>()
     private val tone by lazy {
@@ -102,6 +105,7 @@ class GameBoardView(
     }
 
     private fun sp(v: Float): Float = v * resources.displayMetrics.density
+    private fun t(zh: String, en: String) = L10n.tr(host.language(), zh, en)
 
     // ---------- 绘制 ----------
 
@@ -133,8 +137,8 @@ class GameBoardView(
         if (optionsOpen) drawOptions(canvas, w, h)
         if (tutorialOpen) drawTutorial(canvas, w, h)
         if (host.animationEnabled()) {
-            pulse += 0.08f
-            postInvalidateOnAnimation()
+            pulse += if (powerMode == "省电") 0.04f else if (powerMode == "画质") 0.14f else 0.08f
+            if (powerMode == "省电") postDelayed({ invalidate() }, 70) else postInvalidateOnAnimation()
         }
     }
 
@@ -166,12 +170,14 @@ class GameBoardView(
         paint.style = Paint.Style.FILL
         text.textSize = sp(12f)
         text.color = txt
-        canvas.drawText("菜单", mr.left + sp(20f), mr.centerY() + sp(4f), text)
+        canvas.drawText(t("菜单", "Menu"), mr.left + sp(20f), mr.centerY() + sp(4f), text)
 
         // 右上轮回/层级
         bold.textSize = sp(13f)
         bold.color = amber
-        val round = if (engine.prologue) "前室 · 教学关" else if (engine.infiniteMode) "第 ${engine.score + 1} 轮回" else "第 ${engine.levelIndex + 1}/30 层"
+        val round = if (host.language() == "en") {
+            if (engine.prologue) "Foyer · Tutorial" else if (engine.infiniteMode) "Loop ${engine.score + 1}" else "Level ${engine.levelIndex + 1}/30"
+        } else if (engine.prologue) "前室 · 教学关" else if (engine.infiniteMode) "第 ${engine.score + 1} 轮回" else "第 ${engine.levelIndex + 1}/30 层"
         canvas.drawText(round, w - sp(16f) - bold.measureText(round), sp(28f), bold)
         text.textSize = sp(9f)
         text.color = Color.parseColor("#B0B0B0")
@@ -199,13 +205,13 @@ class GameBoardView(
         var x = sp(12f)
         var y = sp(44f)
         val chips = ArrayList<Pair<String, Int>>()
-        chips.add("生命 ${engine.hp}/${engine.maxHp}" to red)
-        chips.add("理智 ${engine.sanity}" to purple)
-        chips.add("金币 ${engine.coins}" to amber)
-        chips.add("进度 ${progressText()}" to blue)
-        chips.add("行动 ${engine.ap}" to green)
-        if (engine.luck > 0) chips.add("幸运 ${engine.luck}" to Color.parseColor("#F3D35E"))
-        if (engine.shield > 0) chips.add("盾 ${engine.shield}" to Color.parseColor("#90CAF9"))
+        chips.add("${t("生命", "HP")} ${engine.hp}/${engine.maxHp}" to red)
+        chips.add("${t("理智", "Sanity")} ${engine.sanity}" to purple)
+        chips.add("${t("金币", "Coins")} ${engine.coins}" to amber)
+        chips.add("${t("进度", "Progress")} ${progressText()}" to blue)
+        chips.add("${t("行动", "AP")} ${engine.ap}" to green)
+        if (engine.luck > 0) chips.add("${t("幸运", "Luck")} ${engine.luck}" to Color.parseColor("#F3D35E"))
+        if (engine.shield > 0) chips.add("${t("盾", "Shield")} ${engine.shield}" to Color.parseColor("#90CAF9"))
         for ((label, c) in chips) {
             val right = x + sp(9f) * 2 + (text.apply { textSize = sp(11f) }.measureText(label))
             if (right > w - sp(8f)) {
@@ -219,7 +225,7 @@ class GameBoardView(
     private fun progressText(): String {
         val s = engine.stage
         return when (s.goal) {
-            GoalType.KILL_ALL, GoalType.BOSS -> "剩 ${engine.monsters.size}"
+            GoalType.KILL_ALL, GoalType.BOSS -> if (host.language() == "en") "${engine.monsters.size} left" else "剩 ${engine.monsters.size}"
             GoalType.SURVIVE -> "${engine.turn}/${s.goalValue}"
             else -> "${engine.progress}/${s.goalValue}"
         }
@@ -292,7 +298,8 @@ class GameBoardView(
             // 名字与血条
             text.textSize = sp(10f)
             text.color = txt
-            canvas.drawText(m.name, r.centerX() - text.measureText(m.name) / 2f, r.bottom + sp(14f), text)
+            val displayName = L10n.text(host.language(), m.name)
+            canvas.drawText(displayName, r.centerX() - text.measureText(displayName) / 2f, r.bottom + sp(14f), text)
             val barW = r.width() * 0.9f
             val barY = r.bottom + sp(20f)
             paint.color = Color.argb(200, 40, 40, 40)
@@ -302,7 +309,7 @@ class GameBoardView(
             canvas.drawRect(r.centerX() - barW / 2f, barY, r.centerX() - barW / 2f + barW * frac, barY + sp(4f), paint)
             text.textSize = sp(8f)
             text.color = Color.parseColor("#AAAAAA")
-            val stat = "${m.hp}/${m.maxHp} · 攻${m.atk} · ${m.skill}"
+            val stat = "${m.hp}/${m.maxHp} · ${t("攻", "ATK")}${m.atk} · ${L10n.skill(host.language(), m.skill)}"
             canvas.drawText(stat, r.centerX() - text.measureText(stat) / 2f, barY + sp(15f), text)
         }
     }
@@ -316,7 +323,8 @@ class GameBoardView(
         canvas.drawRoundRect(r, sp(7f), sp(7f), paint)
         text.textSize = sp(9f)
         text.color = if (incoming >= engine.hp) Color.parseColor("#F06A6A") else Color.parseColor("#C8C8C8")
-        val t = "预计承伤 $incoming · 盾 ${engine.shield} · 闪避 ${engine.dodge} · L1/R1 切目标 · Y 结束回合"
+        val t = if (host.language() == "en") "Incoming $incoming · Shield ${engine.shield} · Dodge ${engine.dodge} · L1/R1 target · Y end"
+            else "预计承伤 $incoming · 盾 ${engine.shield} · 闪避 ${engine.dodge} · L1/R1 切目标 · Y 结束回合"
         var d = t
         while (text.measureText(d) > r.width() - sp(12f) && d.length > 8) d = d.substring(0, d.length - 2)
         canvas.drawText(d, r.left + sp(8f), r.centerY() + sp(3f), text)
@@ -471,7 +479,7 @@ class GameBoardView(
         if (n == 0) {
             text.textSize = sp(11f)
             text.color = dim
-            val t = "手牌为空 · 结束回合会补满"
+            val t = if (host.language() == "en") "Empty hand · End turn to refill" else "手牌为空 · 结束回合会补满"
             canvas.drawText(t, w / 2f - text.measureText(t) / 2f, h - sp(120f), text)
             return
         }
@@ -492,7 +500,7 @@ class GameBoardView(
             // 名称
             bold.textSize = sp(10f)
             bold.color = txt
-            var name = c.name
+            var name = L10n.cardName(host.language(), c.name)
             while (bold.measureText(name) > r.width() - sp(8f) && name.length > 2) name = name.substring(0, name.length - 1)
             canvas.drawText(name, r.left + sp(6f), r.top + sp(28f), bold)
             // 数值
@@ -511,7 +519,7 @@ class GameBoardView(
             // 描述
             text.textSize = sp(7.5f)
             text.color = Color.parseColor("#9A9A9A")
-            val d = c.desc
+            val d = L10n.cardDesc(host.language(), c)
             var d1 = d
             while (text.measureText(d1) > r.width() - sp(10f) && d1.length > 3) d1 = d1.substring(0, d1.length - 1)
             canvas.drawText(d1, r.left + sp(6f), r.bottom - sp(24f), text)
@@ -536,19 +544,19 @@ class GameBoardView(
             paint.style = Paint.Style.FILL
             bold.textSize = sp(11f)
             bold.color = txt
-            canvas.drawText(c.name, rr.left + sp(7f), rr.top + sp(20f), bold)
+            canvas.drawText(L10n.cardName(host.language(), c.name), rr.left + sp(7f), rr.top + sp(20f), bold)
             text.textSize = sp(8f)
             text.color = dim
-            canvas.drawText(c.rarity + " · " + c.category.label + " · " + c.cost + "金", rr.left + sp(7f), rr.top + sp(34f), text)
+            canvas.drawText(L10n.rarity(host.language(), c.rarity) + " · " + L10n.category(host.language(), c.category) + " · " + c.cost + t("金", "c"), rr.left + sp(7f), rr.top + sp(34f), text)
             text.textSize = sp(8f)
             text.color = Color.parseColor("#F3D35E")
-            canvas.drawText("数值 ${c.v1}/${c.v2} · 幸运 ${c.luck} · ${if (c.skill.isEmpty()) "无机制" else c.skill}", rr.left + sp(7f), rr.top + sp(47f), text)
+            canvas.drawText("${t("数值", "Value")} ${c.v1}/${c.v2} · ${t("幸运", "Luck")} ${c.luck} · ${L10n.skill(host.language(), c.skill)}", rr.left + sp(7f), rr.top + sp(47f), text)
             // 描述换行
             text.textSize = sp(8f)
             text.color = Color.parseColor("#B8B8B8")
             var line = ""
             var y = rr.top + sp(62f)
-            for (chr in c.desc) {
+            for (chr in L10n.cardDesc(host.language(), c)) {
                 if (text.measureText(line + chr) > rr.width() - sp(14f)) {
                     canvas.drawText(line, rr.left + sp(7f), y, text); y += sp(11f); line = chr.toString()
                 } else line += chr
@@ -556,7 +564,7 @@ class GameBoardView(
             if (line.isNotEmpty()) canvas.drawText(line, rr.left + sp(7f), y, text)
             text.textSize = sp(7.5f)
             text.color = amber
-            canvas.drawText("再点一次出牌", rr.left + sp(7f), rr.bottom - sp(6f), text)
+            canvas.drawText(t("再点一次出牌", "Tap again to play"), rr.left + sp(7f), rr.bottom - sp(6f), text)
         }
         if (attackAnim) drawAttackNumbers(canvas, w, h)
     }
@@ -641,13 +649,13 @@ class GameBoardView(
         paint.style = Paint.Style.FILL
         bold.textSize = sp(12f)
         bold.color = Color.parseColor("#141414")
-        val label = "结束回合"
+        val label = t("结束回合", "End Turn")
         canvas.drawText(label, er.centerX() - bold.measureText(label) / 2f, er.centerY() + sp(4f), bold)
 
         // 装备/道具提示
         text.textSize = sp(9f)
         text.color = Color.argb(150, 170, 170, 170)
-        val tip = "装备 ${engine.equipment.size}/${GameEngine.MAX_EQUIP} · 道具 ${engine.inventory.size}"
+        val tip = "${t("装备", "Gear")} ${engine.equipment.size}/${GameEngine.MAX_EQUIP} · ${t("道具", "Items")} ${engine.inventory.size}"
         canvas.drawText(tip, r.right + sp(8f), r.top + sp(14f), text)
         if (hint.isNotEmpty()) {
             text.color = Color.argb(200, 232, 197, 71)
@@ -684,9 +692,9 @@ class GameBoardView(
 
         bold.textSize = sp(16f)
         bold.color = amber
-        canvas.drawText("选项", r.left + sp(20f), r.top + sp(32f), bold)
+        canvas.drawText(t("选项", "Options"), r.left + sp(20f), r.top + sp(32f), bold)
 
-        val labels = listOf("音乐音量", "音效音量", "界面亮度")
+        val labels = listOf(t("音乐音量", "Music"), t("音效音量", "SFX"), t("界面亮度", "Brightness"))
         val values = listOf(host.musicVolume(), host.soundVolume(), host.brightnessValue())
         for (i in 0 until 3) {
             val tr = optTrack(i)
@@ -714,7 +722,8 @@ class GameBoardView(
         paint.style = Paint.Style.FILL
         bold.textSize = sp(11f)
         bold.color = txt
-        canvas.drawText("返回对局", back.centerX() - bold.measureText("返回对局") / 2f, back.centerY() + sp(4f), bold)
+        val backLabel = t("返回对局", "Back to Game")
+        canvas.drawText(backLabel, back.centerX() - bold.measureText(backLabel) / 2f, back.centerY() + sp(4f), bold)
     }
 
     private fun tutorialRect(): RectF {
@@ -743,7 +752,7 @@ class GameBoardView(
         paint.style = Paint.Style.FILL
         bold.textSize = sp(17f)
         bold.color = amber
-        canvas.drawText("游玩教程", r.left + sp(16f), r.top + sp(34f), bold)
+        canvas.drawText(t("游玩教程", "How to Play"), r.left + sp(16f), r.top + sp(34f), bold)
         for (i in Tutorial.pages.indices) {
             val tr = tutTabRect(r, i)
             paint.color = if (i == tutTab) Color.argb(90, 232, 197, 71) else Color.argb(230, 26, 26, 26)
@@ -756,9 +765,10 @@ class GameBoardView(
             bold.textSize = sp(10.5f)
             bold.color = txt
             bold.textSize = sp(8f)
-            canvas.drawText(Tutorial.pages[i].tab, tr.centerX() - bold.measureText(Tutorial.pages[i].tab) / 2f, tr.centerY() + sp(4f), bold)
+            val pageTab = L10n.page(host.language(), i).tab
+            canvas.drawText(pageTab, tr.centerX() - bold.measureText(pageTab) / 2f, tr.centerY() + sp(4f), bold)
         }
-        val page = Tutorial.pages[tutTab]
+        val page = L10n.page(host.language(), tutTab)
         text.textSize = sp(10f)
         text.color = Color.parseColor("#D8D8D8")
         var y = r.top + sp(96f)
@@ -794,7 +804,8 @@ class GameBoardView(
         paint.style = Paint.Style.FILL
         bold.textSize = sp(10.5f)
         bold.color = txt
-        canvas.drawText("关闭", close.centerX() - bold.measureText("关闭") / 2f, close.centerY() + sp(4f), bold)
+        val closeLabel = t("关闭", "Close")
+        canvas.drawText(closeLabel, close.centerX() - bold.measureText(closeLabel) / 2f, close.centerY() + sp(4f), bold)
     }
 
     private fun drawMenu(canvas: Canvas, w: Float, h: Float) {
@@ -810,11 +821,12 @@ class GameBoardView(
         paint.style = Paint.Style.FILL
         bold.textSize = sp(18f)
         bold.color = amber
-        canvas.drawText("菜单", r.centerX() - bold.measureText("菜单") / 2f, r.top + sp(36f), bold)
+        val menuTitle = t("菜单", "Menu")
+        canvas.drawText(menuTitle, r.centerX() - bold.measureText(menuTitle) / 2f, r.top + sp(36f), bold)
 
-        val items = arrayListOf("继续", "重来一次", "选项", "游玩教程")
-        if (host.isAdmin()) items.add("管理员")
-        items.add("退出至主界面")
+        val items = arrayListOf(t("继续", "Resume"), t("重来一次", "Restart Run"), t("选项", "Options"), t("游玩教程", "Tutorial"))
+        if (host.isAdmin()) items.add(t("管理员", "Admin"))
+        items.add(t("退出至主界面", "Exit to Menu"))
         var y = r.top + sp(58f)
         for (i in items.indices) {
             val br = RectF(r.left + sp(24f), y, r.right - sp(24f), y + sp(40f))

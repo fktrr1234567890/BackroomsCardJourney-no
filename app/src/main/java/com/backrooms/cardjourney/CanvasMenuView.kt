@@ -33,6 +33,8 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
         fun setLanguage(v: String)
         fun renderScale(): Int
         fun setRenderScale(v: Int)
+        fun powerMode(): String
+        fun setPowerMode(v: String)
     }
 
     var optionsOpen = false
@@ -56,6 +58,39 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
     private val dim = Color.rgb(143, 143, 143)
 
     private var dragging = -1
+    private var frame = 0L
+    private var pressedUntil = 0L
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        invalidate()
+    }
+
+    fun gamepadKey(keyCode: Int): Boolean {
+        when (keyCode) {
+            android.view.KeyEvent.KEYCODE_BUTTON_A -> {
+                if (optionsOpen) optionsOpen = false else if (tutorialOpen) tutorialOpen = false else host.menuStartGame()
+            }
+            android.view.KeyEvent.KEYCODE_BUTTON_Y -> if (!tutorialOpen && !optionsOpen) host.menuMinigame()
+            android.view.KeyEvent.KEYCODE_BUTTON_X, android.view.KeyEvent.KEYCODE_BUTTON_START -> optionsOpen = !optionsOpen
+            android.view.KeyEvent.KEYCODE_BUTTON_B -> {
+                if (optionsOpen || tutorialOpen) { optionsOpen = false; tutorialOpen = false } else host.menuExitApp()
+            }
+            android.view.KeyEvent.KEYCODE_BUTTON_R1 -> {
+                if (tutorialOpen) { tutTab = (tutTab + 1).coerceAtMost(Tutorial.pages.size - 1); tutScroll = 0 }
+            }
+            android.view.KeyEvent.KEYCODE_BUTTON_L1 -> {
+                if (tutorialOpen) { tutTab = (tutTab - 1).coerceAtLeast(0); tutScroll = 0 }
+            }
+            android.view.KeyEvent.KEYCODE_BUTTON_R2 -> if (tutorialOpen) tutScroll += 5
+            android.view.KeyEvent.KEYCODE_BUTTON_L2 -> if (tutorialOpen) tutScroll = (tutScroll - 5).coerceAtLeast(0)
+            else -> return false
+        }
+        invalidate()
+        return true
+    }
+
+    private fun t(zh: String, en: String) = L10n.tr(host.language(), zh, en)
 
     init {
         setScene(0, 0)
@@ -65,7 +100,7 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
 
     private fun panel(): RectF {
         val pw = min(width - sp(28f), sp(350f))
-        val ph = min(height - sp(36f), sp(430f))
+        val ph = min(height - sp(36f), sp(486f))
         return RectF((width - pw) / 2f, (height - ph) / 2f, (width + pw) / 2f, (height + ph) / 2f)
     }
 
@@ -86,7 +121,8 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
 
         bold.textSize = sp(30f)
         bold.color = amber
-        val title = "后室卡牌之旅"
+        val en = host.language() == "en"
+        val title = if (en) "Backrooms Card Journey" else "后室卡牌之旅"
         canvas.drawText(title, sp(28f), sp(86f), bold)
 
         text.textSize = sp(10.5f)
@@ -98,7 +134,8 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
         else listOf("开始 · 前室教学", "继续", "小游戏 · 记忆回廊", "选项", "更新公告", "退出")
         var y = h * 0.5f - sp(92f)
         for (i in items.indices) {
-            val br = RectF(sp(24f), y, sp(24f) + sp(180f), y + sp(40f))
+            val pressed = if (host.animationEnabled() && System.currentTimeMillis() < pressedUntil) (kotlin.math.sin(frame * 1.8f) * sp(3f)) else 0f
+            val br = RectF(sp(24f), y + pressed, sp(24f) + sp(180f), y + sp(40f) + pressed)
             paint.color = Color.argb(210, 20, 20, 20)
             canvas.drawRoundRect(br, sp(6f), sp(6f), paint)
             paint.style = Paint.Style.STROKE
@@ -114,7 +151,7 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
 
         text.textSize = sp(9.5f)
         text.color = dim
-        canvas.drawText("版本 v" + APP_VERSION + "  ·  测试版", sp(26f), h - sp(14f), text)
+        canvas.drawText(if (en) "v$APP_VERSION · Next: 1.0.0 official" else "版本 v$APP_VERSION  ·  下一版 1.0.0 正式版", sp(26f), h - sp(14f), text)
 
         // 右下角：游玩教程入口
         val tb = RectF(w - sp(116f), h - sp(46f), w - sp(16f), h - sp(14f))
@@ -127,10 +164,13 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
         paint.style = Paint.Style.FILL
         bold.textSize = sp(11f)
         bold.color = txt
-        canvas.drawText("游玩教程", tb.centerX() - bold.measureText("游玩教程") / 2f, tb.centerY() + sp(4f), bold)
+        val tutLabel = t("游玩教程", "Tutorial")
+        canvas.drawText(tutLabel, tb.centerX() - bold.measureText(tutLabel) / 2f, tb.centerY() + sp(4f), bold)
 
         if (optionsOpen) drawOptions(canvas, w, h)
         if (tutorialOpen) drawTutorial(canvas, w, h)
+        frame++
+        if (host.animationEnabled()) postInvalidateOnAnimation()
     }
 
     private fun tutorialPanel(): RectF {
@@ -159,9 +199,9 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
         paint.style = Paint.Style.FILL
         bold.textSize = sp(17f)
         bold.color = amber
-        canvas.drawText("游玩教程", r.left + sp(16f), r.top + sp(34f), bold)
+        canvas.drawText(t("游玩教程", "How to Play"), r.left + sp(16f), r.top + sp(34f), bold)
 
-        val page = Tutorial.pages[tutTab]
+        val page = L10n.page(host.language(), tutTab)
         for (i in Tutorial.pages.indices) {
             val tr = tabRect(r, i)
             paint.color = if (i == tutTab) Color.argb(90, 232, 197, 71) else Color.argb(230, 26, 26, 26)
@@ -173,7 +213,7 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
             paint.style = Paint.Style.FILL
             bold.textSize = sp(8f)
             bold.color = txt
-            canvas.drawText(Tutorial.pages[i].tab, tr.centerX() - bold.measureText(Tutorial.pages[i].tab) / 2f, tr.centerY() + sp(4f), bold)
+            canvas.drawText(page.tab, tr.centerX() - bold.measureText(page.tab) / 2f, tr.centerY() + sp(4f), bold)
         }
 
         // 正文：按宽度折行，可上下拖动
@@ -215,7 +255,8 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
         paint.style = Paint.Style.FILL
         bold.textSize = sp(10.5f)
         bold.color = txt
-        canvas.drawText("关闭", close.centerX() - bold.measureText("关闭") / 2f, close.centerY() + sp(4f), bold)
+        val closeLabel = t("关闭", "Close")
+        canvas.drawText(closeLabel, close.centerX() - bold.measureText(closeLabel) / 2f, close.centerY() + sp(4f), bold)
     }
 
     private fun drawOptions(canvas: Canvas, w: Float, h: Float) {
@@ -232,9 +273,9 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
 
         bold.textSize = sp(17f)
         bold.color = amber
-        canvas.drawText("选项", r.left + sp(20f), r.top + sp(34f), bold)
+        canvas.drawText(t("选项", "Options"), r.left + sp(20f), r.top + sp(34f), bold)
 
-        val labels = listOf("音乐音量", "音效音量", "界面亮度")
+        val labels = listOf(t("音乐音量", "Music"), t("音效音量", "SFX"), t("界面亮度", "Brightness"))
         val values = listOf(host.musicVolume(), host.soundVolume(), host.brightness())
         for (i in 0 until 3) {
             text.textSize = sp(10.5f)
@@ -253,13 +294,14 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
             canvas.drawCircle(kx, tr.centerY(), sp(6f), paint)
         }
 
-        val toggleLabels = listOf("动画", "语言", "分辨率")
+        val toggleLabels = listOf(t("动画", "Animation"), t("语言", "Language"), t("分辨率", "Resolution"), t("功率", "Power"))
         val toggleValues = listOf(
-            if (host.animationEnabled()) "开" else "关",
+            if (host.animationEnabled()) t("开", "On") else t("关", "Off"),
             if (host.language() == "en") "English" else "中文",
-            "${host.renderScale()}%"
+            "${host.renderScale()}%",
+            L10n.text(host.language(), host.powerMode())
         )
-        for (i in 0 until 3) {
+        for (i in 0 until 4) {
             val tr = RectF(r.left + sp(22f), r.top + sp(224f) + i * sp(34f), r.right - sp(22f), r.top + sp(224f) + i * sp(34f) + sp(26f))
             paint.color = Color.argb(230, 28, 28, 28)
             canvas.drawRoundRect(tr, sp(5f), sp(5f), paint)
@@ -279,7 +321,8 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
         paint.style = Paint.Style.FILL
         bold.textSize = sp(11f)
         bold.color = txt
-        canvas.drawText("返回", back.centerX() - bold.measureText("返回") / 2f, back.centerY() + sp(4f), bold)
+        val backLabel = t("返回", "Back")
+        canvas.drawText(backLabel, back.centerX() - bold.measureText(backLabel) / 2f, back.centerY() + sp(4f), bold)
     }
 
     private var tutDragY = -1f
@@ -328,13 +371,14 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
             }
             if (e.action == MotionEvent.ACTION_UP) dragging = -1
             if (e.action == MotionEvent.ACTION_DOWN) {
-                for (i in 0 until 3) {
+                for (i in 0 until 4) {
                     val tr = RectF(r.left + sp(22f), r.top + sp(224f) + i * sp(34f), r.right - sp(22f), r.top + sp(224f) + i * sp(34f) + sp(26f))
                     if (inR(x, y, tr)) {
                         when (i) {
                             0 -> host.setAnimationEnabled(!host.animationEnabled())
                             1 -> host.setLanguage(if (host.language() == "en") "zh" else "en")
-                            else -> host.setRenderScale(if (host.renderScale() >= 100) 80 else host.renderScale() + 10)
+                            2 -> host.setRenderScale(if (host.renderScale() >= 100) 80 else host.renderScale() + 10)
+                            3 -> host.setPowerMode(if (host.powerMode() == "省电") "均衡" else if (host.powerMode() == "均衡") "画质" else "省电")
                         }
                         invalidate(); return true
                     }
@@ -362,6 +406,7 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
         for (k in order) {
             val br = RectF(sp(24f), top, sp(24f) + sp(180f), top + sp(38f))
             if (x >= br.left && x <= br.right && y >= br.top && y <= br.bottom) {
+                if (host.animationEnabled()) pressedUntil = System.currentTimeMillis() + 220
                 when (k) {
                     "start" -> host.menuStartGame()
                     "cont" -> host.menuContinueGame()

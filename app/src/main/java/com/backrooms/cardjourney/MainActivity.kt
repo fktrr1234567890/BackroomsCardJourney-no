@@ -40,6 +40,7 @@ class MainActivity : Activity() {
     private lateinit var bg: BackroomsBackgroundView
     private lateinit var content: FrameLayout
     private var board: GameBoardView? = null
+    private var menu: CanvasMenuView? = null
     private val engine = GameEngine()
     private val bgm = BgmPlayer()
 
@@ -124,8 +125,15 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        if (screen == "game" && event.action == android.view.KeyEvent.ACTION_DOWN) {
-            if (board?.handleGamepad(event.keyCode) == true) return true
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            val gamepad = (event.device?.sources ?: 0) and android.view.InputDevice.SOURCE_GAMEPAD != 0 ||
+                (event.device?.sources ?: 0) and android.view.InputDevice.SOURCE_JOYSTICK != 0
+            if (gamepad) {
+                when (screen) {
+                    "game" -> if (board?.handleGamepad(event.keyCode) == true) return true
+                    "menu" -> if (menu?.gamepadKey(event.keyCode) == true) return true
+                }
+            }
         }
         return super.dispatchKeyEvent(event)
     }
@@ -159,7 +167,7 @@ class MainActivity : Activity() {
 
     private fun tv(t: String, size: Float, color: Int = C_TEXT, bold: Boolean = false): TextView {
         val v = TextView(this)
-        v.text = t
+        v.text = L10n.text(language, t)
         v.setTextColor(color)
         v.textSize = size
         if (bold) v.setTypeface(null, Typeface.BOLD)
@@ -193,6 +201,9 @@ class MainActivity : Activity() {
         v.isClickable = true
         v.setOnClickListener {
             playClick()
+            if (animationOn) v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(55).withEndAction {
+                v.animate().scaleX(1f).scaleY(1f).setDuration(110).start()
+            }.start()
             onClick()
         }
         return v
@@ -250,6 +261,7 @@ class MainActivity : Activity() {
     /** 切换界面时统一复位背景：只有对局画面才露出透视走廊 */
     private fun beginScreen(name: String, showScene: Boolean) {
         screen = name
+        menu = null
         content.removeAllViews()
         if (showScene) {
             bg.visibility = View.VISIBLE
@@ -385,6 +397,7 @@ class MainActivity : Activity() {
     private fun showMainMenu() {
         beginScreen("menu", true)
         val v = CanvasMenuView(this, menuHost)
+        menu = v
         v.setScene(0, 0)
         addScreen(v)
         syncMenuMusic()
@@ -432,6 +445,8 @@ class MainActivity : Activity() {
         override fun setLanguage(v: String) { language = v; saveSettings() }
         override fun renderScale(): Int = renderScale
         override fun setRenderScale(v: Int) { renderScale = v.coerceIn(60, 120); saveSettings() }
+        override fun powerMode(): String = powerMode
+        override fun setPowerMode(v: String) { powerMode = v; board?.setPowerMode(v); saveSettings() }
     }
 
     private fun showMinigameAndroid() {
@@ -869,6 +884,7 @@ class MainActivity : Activity() {
         val v = GameBoardView(this, engine, boardHost)
         v.setScene(s.theme, if (engine.infiniteMode) 1000 + engine.score else engine.levelIndex)
         board = v
+        v.setPowerMode(powerMode)
         addScreen(v)
         syncMusic()
         root.removeCallbacks(flicker)
@@ -937,6 +953,8 @@ class MainActivity : Activity() {
         override fun brightnessValue(): Int = bright
 
         override fun animationEnabled(): Boolean = animationOn
+
+        override fun language(): String = language
 
         override fun setBrightness(v: Int) { bright = v; saveSettings(); applyBrightness() }
     }
