@@ -14,6 +14,7 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.BaseAdapter
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -28,7 +29,7 @@ import kotlin.math.max
  * 显示用版本号：启动时从 APK 的 versionName 读取，
  * 避免再出现 build.gradle 已升到 0.0.9、界面还写着 0.0.7 的情况。
  */
-internal var APP_VERSION = "1.0.0"
+internal var APP_VERSION = "1.0.1"
 private const val ADMIN_TAP_COUNT = 7
 
 private data class AdminMonster(val name: String, val hp: Int, val atk: Int, val skill: String)
@@ -139,7 +140,10 @@ class MainActivity : Activity() {
 
     override fun onBackPressed() {
         when (screen) {
-            "game" -> { saveGame(); showMainMenu() }
+            "game" -> {
+                if (board?.hasOverlay() == true) board?.closeOverlays()
+                else { saveGame(); showMainMenu() }
+            }
             "menu" -> super.onBackPressed()
             else -> showMainMenu()
         }
@@ -503,17 +507,16 @@ class MainActivity : Activity() {
     private fun showAnnouncementAndroid() {
         val msg = """后室卡牌之旅 v$APP_VERSION 更新公告
 
-1.0.0 正式版。
+1.0.1 实机修复版。
 
-· 前室教学、Level 0–30 主线、四个首领与无限模式
-· 240 张主卡池卡牌、40 种怪物与六类意图
-· 抽牌 / 弃牌 / 消耗堆，每回合抽 5 张
-· 三槽装备、同槽替换、主动回收
-· 遭遇配额、主动撤离、三选一事件
-· 生命 / 理智 / 金币跨层保留
-· 原子存档、0.9.x 旧档自动迁移
-· 修复第二件装备闪退、商人免费回合与卡牌预览点击
-· 管理员口令改为哈希保存，面板可实际操作"""
+· 修复前室通关后卡关、重复撤离刷金币、特殊关卡不推进
+· 通关结算改为显示实际到账金币
+· 商人、装备、买卡、背包与事件长说明全部换行显示
+· 修复商人与事件弹窗叠层、离开按钮无响应
+· 出牌新增飞牌动画，对局画面不再反复重建
+· 卡牌预览补齐目标血量、意图与预计承伤
+· 同槽装备替换前增加确认，菜单返回键优先关闭当前浮层
+· PC 与安卓同步修复"""
         AlertDialog.Builder(this)
             .setTitle("更新公告")
             .setMessage(msg)
@@ -800,25 +803,56 @@ class MainActivity : Activity() {
     private fun showEventDialog() {
         val evt = engine.activeEvent ?: return
         if (evt.options.isNotEmpty()) {
-            val labels = evt.options.map { o ->
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(22), dp(8), dp(22), dp(8))
+            }
+            box.addView(TextView(this).apply {
+                text = evt.desc
+                textSize = 14f
+                setTextColor(C_TEXT)
+                setPadding(0, dp(4), 0, dp(12))
+            })
+            lateinit var eventDialog: AlertDialog
+            evt.options.forEachIndexed { index, o ->
                 val effects = mutableListOf<String>()
                 if (o.hp != 0) effects.add("生命 ${if (o.hp > 0) "+" else ""}${o.hp}")
                 if (o.coin != 0) effects.add("金币 ${if (o.coin > 0) "+" else ""}${o.coin}")
                 if (o.prog != 0) effects.add("进度 +${o.prog}")
                 if (o.sanity != 0) effects.add("理智 ${if (o.sanity > 0) "+" else ""}${o.sanity}")
                 if (o.shield != 0) effects.add("护盾 +${o.shield}")
-                "${o.label}\n${effects.joinToString(" · ")}\n${o.result}"
-            }.toTypedArray()
-            AlertDialog.Builder(this)
-                .setTitle(evt.title)
-                .setMessage(evt.desc)
-                .setCancelable(false)
-                .setItems(labels) { _, which ->
-                    val result = evt.options.getOrNull(which)?.result ?: return@setItems
-                    engine.resolveEvent(which)
-                    AlertDialog.Builder(this).setTitle("结果").setMessage(result)
-                        .setPositiveButton("继续") { _, _ -> root.post { update() } }.show()
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(14), dp(12), dp(14), dp(12))
+                    setBackgroundColor(0xFF262626.toInt())
+                    isClickable = true
+                    setOnClickListener {
+                        eventDialog.dismiss()
+                        engine.resolveEvent(index)
+                        AlertDialog.Builder(this@MainActivity).setTitle("结果").setMessage(o.result)
+                            .setPositiveButton("继续") { _, _ -> root.post { update() } }.show()
+                    }
                 }
+                row.addView(TextView(this).apply {
+                    text = o.label
+                    textSize = 14f
+                    setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(C_ACCENT)
+                })
+                row.addView(TextView(this).apply {
+                    text = "${effects.joinToString(" · ")}\n${o.result}"
+                    textSize = 12.5f
+                    setTextColor(C_TEXT)
+                })
+                box.addView(row, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, dp(5), 0, dp(5)) })
+            }
+            eventDialog = AlertDialog.Builder(this)
+                .setTitle(evt.title)
+                .setView(ScrollView(this).apply { addView(box) })
+                .setCancelable(false)
                 .show()
             return
         }
@@ -890,29 +924,37 @@ class MainActivity : Activity() {
             showNpcDialog()
             return
         }
-        val labels = Array<CharSequence>(engine.npcStock.size) { i ->
-            val st = engine.npcStock[i]
-            st.name + "  (" + st.price + "金 · " + st.label + ")\n" + st.desc
+        val rows = engine.npcStock.map { st ->
+            st.name to "${st.price}金 · ${st.label}\n${st.desc}"
         }
-        AlertDialog.Builder(this)
-            .setTitle(npc.name + " 的小摊（你有 " + engine.coins + " 金）")
-            .setItems(labels) { _, which ->
-                val result = engine.npcBuy(which)
-                Toast.makeText(this, result, Toast.LENGTH_LONG).show()
-                if (engine.pendingNpc != null) showNpcDialog() else update()
-            }
-            .setNegativeButton("不买了", null)
-            .show()
+        showLongListDialog(
+            title = "${npc.name} 的小摊（你有 ${engine.coins} 金）",
+            rows = rows,
+            negative = "不买了"
+        ) { which ->
+            val result = engine.npcBuy(which)
+            Toast.makeText(this, result, Toast.LENGTH_LONG).show()
+            root.post { if (engine.pendingNpc != null) showNpcDialog() else update() }
+        }
     }
 
     // ---------- 对局界面 ----------
 
     private fun showGame() {
+        val scene = if (engine.infiniteMode) 1000 + engine.score else engine.levelIndex
+        // 同一局内只刷新自绘画面，不再每次出牌都重建 View，保留动画与触摸状态。
+        if (screen == "game" && board != null) {
+            board?.closeOverlays()
+            board?.setScene(engine.stage.theme, scene)
+            board?.refresh()
+            syncMusic()
+            return
+        }
         // 整个对局画面交给自绘的 GameBoardView：与 PC 端同一套手绘布局
         beginScreen("game", false)
         val s = engine.stage
         val v = GameBoardView(this, engine, boardHost)
-        v.setScene(s.theme, if (engine.infiniteMode) 1000 + engine.score else engine.levelIndex)
+        v.setScene(s.theme, scene)
         board = v
         v.setPowerMode(powerMode)
         addScreen(v)
@@ -923,7 +965,8 @@ class MainActivity : Activity() {
 
     private val boardHost = object : GameBoardView.Host {
         override fun boardAfterAction() {
-            update()
+            val b = board
+            if (b != null && engine.lastCard != null) b.playCardAnim { update() } else update()
         }
 
         override fun boardEndTurn() {
@@ -1117,6 +1160,55 @@ class MainActivity : Activity() {
     }
 
     /** 回合结束时随机出现的商人：买装备，装备直接加攻/甲 */
+    private fun equipmentDetails(e: Equipment): String {
+        val stats = mutableListOf<String>()
+        if (e.atk > 0) stats.add("攻击 +" + e.atk)
+        if (e.armor > 0) stats.add("护甲 +" + e.armor)
+        return (if (stats.isEmpty()) "" else stats.joinToString(" · ") + "\n") + e.desc
+    }
+
+    /** 商品/事件说明使用可换行的双行列表，避免系统单行 Item 把长描述截断。 */
+    private fun showLongListDialog(
+        title: String,
+        rows: List<Pair<String, String>>,
+        negative: String? = null,
+        onNegative: (() -> Unit)? = null,
+        onPick: (Int) -> Unit
+    ) {
+        val adapter = object : BaseAdapter() {
+            override fun getCount(): Int = rows.size
+            override fun getItem(position: Int): Pair<String, String> = rows[position]
+            override fun getItemId(position: Int): Long = position.toLong()
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val row = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(22), dp(12), dp(22), dp(12))
+                    minimumHeight = dp(58)
+                }
+                val name = TextView(this@MainActivity).apply {
+                    text = rows[position].first
+                    textSize = 14f
+                    setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(C_ACCENT)
+                }
+                val desc = TextView(this@MainActivity).apply {
+                    text = rows[position].second
+                    textSize = 12.5f
+                    setTextColor(C_TEXT)
+                    setLineSpacing(0f, 1.08f)
+                }
+                row.addView(name)
+                row.addView(desc)
+                return row
+            }
+        }
+        val builder = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setAdapter(adapter) { _, which -> onPick(which) }
+        if (negative != null) builder.setNegativeButton(negative) { _, _ -> onNegative?.invoke() }
+        builder.setCancelable(false).show()
+    }
+
     private fun showMerchantDialog() {
         val stock = engine.merchantStock
         if (stock.isEmpty()) {
@@ -1124,20 +1216,21 @@ class MainActivity : Activity() {
             showGame()
             return
         }
-        val labels = Array<CharSequence>(stock.size) { i ->
-            val e = stock[i]
-            e.name + "  (" + e.price + "金 · " + e.slot.label + " · " + e.tier + ")\n" +
-                (if (e.atk > 0) "攻击 +" + e.atk + "  " else "") +
-                (if (e.armor > 0) "护甲 +" + e.armor + "  " else "") + e.desc
+        val rows = stock.map { e ->
+            e.name to "${e.price}金 · ${e.slot.label} · ${e.tier}\n${equipmentDetails(e)}"
         }
-        AlertDialog.Builder(this)
-            .setTitle("流浪商人（你有 " + engine.coins + " 金 · 装备 " + engine.equipment.size + "/" + MAX_EQUIP + "）")
-            .setItems(labels) { _, which ->
-                val picked = stock.getOrNull(which)
-                if (picked == null) {
-                    Toast.makeText(this, "这件已经卖掉了", Toast.LENGTH_SHORT).show()
-                    return@setItems
-                }
+        showLongListDialog(
+            title = "流浪商人（你有 ${engine.coins} 金 · 装备 ${engine.equipment.size}/$MAX_EQUIP）",
+            rows = rows,
+            negative = "离开",
+            onNegative = { engine.leaveMerchant(); root.post { update() } }
+        ) { which ->
+            val picked = stock.getOrNull(which)
+            if (picked == null) {
+                Toast.makeText(this, "这件已经卖掉了", Toast.LENGTH_SHORT).show()
+                return@showLongListDialog
+            }
+            fun completePurchase() {
                 val pickedName = picked.name
                 val msg = when (engine.buyEquipment(which)) {
                     0 -> "买下并装备了 " + pickedName
@@ -1146,11 +1239,19 @@ class MainActivity : Activity() {
                     else -> "这件已经卖掉了"
                 }
                 Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-                if (engine.merchantStock.isNotEmpty()) showMerchantDialog() else { engine.pendingMerchant = false; update() }
+                if (engine.merchantStock.isNotEmpty()) root.post { showMerchantDialog() }
+                else { engine.pendingMerchant = false; root.post { update() } }
             }
-            .setNegativeButton("离开") { _, _ -> engine.leaveMerchant(); update() }
-            .setCancelable(false)
-            .show()
+            val old = engine.equipment.firstOrNull { it.slot == picked.slot }
+            if (old != null) {
+                AlertDialog.Builder(this)
+                    .setTitle("替换装备")
+                    .setMessage("${picked.name} 会替换 ${old.name}，并回收 ${(old.price * 0.30).toInt()} 金币。确定吗？")
+                    .setPositiveButton("替换") { _, _ -> completePurchase() }
+                    .setNegativeButton("取消", null)
+                    .show()
+            } else completePurchase()
+        }
     }
 
     /** 查看已装备的东西 */
@@ -1159,30 +1260,24 @@ class MainActivity : Activity() {
             Toast.makeText(this, "还没装备任何东西 · 回合结束时商人可能出现", Toast.LENGTH_SHORT).show()
             return
         }
-        val labels = Array<CharSequence>(engine.equipment.size) { i ->
-            val e = engine.equipment[i]
-            e.name + " (" + e.slot.label + ")\n" +
-                (if (e.atk > 0) "攻击 +" + e.atk + "  " else "") +
-                (if (e.armor > 0) "护甲 +" + e.armor + "  " else "") + e.desc
+        val rows = engine.equipment.map { e -> e.name to "${e.slot.label}\n${equipmentDetails(e)}" }
+        showLongListDialog(
+            title = "装备 ${engine.equipment.size}/$MAX_EQUIP（攻 +${engine.equipAtk()} · 甲 +${engine.equipArmor()}）",
+            rows = rows,
+            negative = "关闭"
+        ) { which ->
+            val e = engine.equipment.getOrNull(which)
+            AlertDialog.Builder(this)
+                .setTitle(e?.name ?: "装备")
+                .setMessage("回收这件装备可获得 ${((e?.price ?: 0) * 35 / 100)} 金币，确定回收吗？")
+                .setPositiveButton("回收") { _, _ ->
+                    val value = engine.sellEquipment(which)
+                    if (value > 0) Toast.makeText(this, "已回收，获得 $value 金币", Toast.LENGTH_SHORT).show()
+                    else Toast.makeText(this, "装备不存在", Toast.LENGTH_SHORT).show()
+                    root.post { update() }
+                }
+                .setNegativeButton("取消", null).show()
         }
-        AlertDialog.Builder(this)
-            .setTitle("装备 " + engine.equipment.size + "/" + MAX_EQUIP +
-                "（攻 +" + engine.equipAtk() + " · 甲 +" + engine.equipArmor() + "）")
-            .setItems(labels) { _, which ->
-                val e = engine.equipment.getOrNull(which)
-                AlertDialog.Builder(this)
-                    .setTitle(e?.name ?: "装备")
-                    .setMessage("回收这件装备可获得 ${((e?.price ?: 0) * 35 / 100)} 金币，确定回收吗？")
-                    .setPositiveButton("回收") { _, _ ->
-                        val value = engine.sellEquipment(which)
-                        if (value > 0) Toast.makeText(this, "已回收，获得 $value 金币", Toast.LENGTH_SHORT).show()
-                        else Toast.makeText(this, "装备不存在", Toast.LENGTH_SHORT).show()
-                        update()
-                    }
-                    .setNegativeButton("取消", null).show()
-            }
-            .setNegativeButton("关闭", null)
-            .show()
     }
 
     private fun buyCardDialog() {
@@ -1196,33 +1291,26 @@ class MainActivity : Activity() {
             return
         }
         // 同一回合内取消再点开，报价不变：不会再被用来免费刷牌
-        val labels = Array<CharSequence>(engine.offerCards.size) { i ->
-            val c = engine.offerCards[i]
-            c.name + "  (" + c.price + "金 · 费用 " + c.cost + " · " + c.rarity + ")\n" + c.desc
+        val rows = engine.offerCards.map { c ->
+            c.name to "${c.price}金 · 费用 ${c.cost} · ${c.rarity}\n${c.desc}"
         }
-        AlertDialog.Builder(this)
-            .setTitle("买卡（你有 " + engine.coins + " 金币）")
-            .setItems(labels) { _, which ->
-                val msg = when (engine.buyOffer(which)) {
-                    0 -> "买入成功"
-                    1 -> "金币不足"
-                    2 -> "牌组已满"
-                    4 -> "牌组已满（36 张）"
-                    else -> "这件已经卖掉了"
-                }
-                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-                update()
+        showLongListDialog("买卡（你有 ${engine.coins} 金币）", rows, "取消") { which ->
+            val msg = when (engine.buyOffer(which)) {
+                0 -> "买入成功"
+                1 -> "金币不足"
+                2 -> "牌组已满"
+                4 -> "牌组已满（36 张）"
+                else -> "这件已经卖掉了"
             }
-            .setNegativeButton("取消", null)
-            .show()
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            root.post { update() }
+        }
     }
 
     private fun openShop() {
         val picks = ItemLibrary.random(3)
-        val labels = Array<CharSequence>(picks.size) { i ->
-            picks[i].name + " (" + picks[i].price + "金)\n" + picks[i].desc
-        }
-        AlertDialog.Builder(this).setTitle("流浪商人（你有 " + engine.coins + " 金币)").setItems(labels) { _, which ->
+        val rows = picks.map { it.name to "${it.price}金\n${it.desc}" }
+        showLongListDialog("流浪商人（你有 ${engine.coins} 金币）", rows, "离开") { which ->
             val item = picks[which]
             if (engine.coins >= item.price) {
                 engine.coins -= item.price
@@ -1231,8 +1319,8 @@ class MainActivity : Activity() {
             } else {
                 Toast.makeText(this, "金币不足", Toast.LENGTH_SHORT).show()
             }
-            update()
-        }.setNegativeButton("离开", null).show()
+            root.post { update() }
+        }
     }
 
     private fun openInventory() {
@@ -1240,19 +1328,17 @@ class MainActivity : Activity() {
             Toast.makeText(this, "背包为空", Toast.LENGTH_SHORT).show()
             return
         }
-        val labels = Array<CharSequence>(engine.inventory.size) { i ->
-            engine.inventory[i].name + "\n" + engine.inventory[i].desc
-        }
-        AlertDialog.Builder(this).setTitle("背包").setItems(labels) { _, which ->
+        val rows = engine.inventory.map { it.name to it.desc }
+        showLongListDialog("背包", rows, "关闭") { which ->
             engine.useItem(which)
-            update()
-        }.setNegativeButton("关闭", null).show()
+            root.post { update() }
+        }
     }
 
     // ---------- 通关 / 特殊关 ----------
 
     private fun onStageCleared() {
-        engine.cleared = false
+        // 保留 cleared=true，直到玩家在结算/特殊关弹窗中确认；advance() 依赖它推进关卡。
         if (!engine.infiniteMode) {
             prefs.edit().putInt("max_level", max(prefs.getInt("max_level", 0), engine.levelIndex + 1)).apply()
         } else {
@@ -1274,7 +1360,7 @@ class MainActivity : Activity() {
         val s = engine.stage
         AlertDialog.Builder(this)
             .setTitle("通关！")
-            .setMessage("通过了「" + s.name + "」\n获得 " + s.reward + " 金币")
+            .setMessage("通过了「" + s.name + "」\n获得 " + engine.earnedClearReward() + " 金币")
             .setCancelable(false)
             .setPositiveButton("继续") { _, _ ->
                 engine.advance()

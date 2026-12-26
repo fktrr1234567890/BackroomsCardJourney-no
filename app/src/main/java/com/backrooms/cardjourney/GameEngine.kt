@@ -617,6 +617,13 @@ class GameEngine {
 
     // ---------- 通关、撤离与推进 ----------
     fun canExtract(): Boolean = !cleared && !gameOver && (progress > 0 || turn > 0 || monsters.isEmpty())
+
+    fun earnedClearReward(): Int {
+        val s = stage
+        return if (extractionUsed) (s.reward * 0.45).toInt() + progress / 20
+        else s.reward + s.bonusCoins + progress / 15
+    }
+
     fun extract(): Boolean {
         if (!canExtract()) return false
         val partial = (stage.reward * 0.45).toInt() + progress / 20

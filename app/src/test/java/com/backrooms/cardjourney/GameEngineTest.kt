@@ -130,6 +130,32 @@ class GameEngineTest {
         assertTrue(g.coins > before)
     }
 
+    @Test fun `撤离奖励只结算一次且能推进前室`() {
+        val g = e(); g.progress = 40
+        val before = g.coins
+        assertTrue(g.extract())
+        val after = g.coins
+        assertEquals(after - before, g.earnedClearReward())
+        assertFalse(g.extract())
+        assertEquals(after, g.coins)
+        assertTrue(g.cleared)
+        g.advance()
+        assertFalse(g.prologue)
+        assertEquals(0, g.levelIndex)
+        assertFalse(g.cleared)
+    }
+
+    @Test fun `前室通关后必须推进到第零层`() {
+        val g = e()
+        assertTrue(g.prologue)
+        g.adminEndStage()
+        assertTrue(g.cleared)
+        g.advance()
+        assertFalse(g.prologue)
+        assertEquals(0, g.levelIndex)
+        assertFalse(g.cleared)
+    }
+
     @Test fun `已清场存档继续不会重新刷怪`() {
         val g = e(); g.adminKillAll()
         assertTrue(g.cleared)

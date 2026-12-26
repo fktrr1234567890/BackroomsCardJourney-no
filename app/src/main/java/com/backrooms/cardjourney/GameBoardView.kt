@@ -70,6 +70,8 @@ class GameBoardView(
         try { android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 70) } catch (e: Exception) { null }
     }
     private var attackStart = 0L
+    private var cardPlayStart = 0L
+    private var cardPlayActive = false
     private var optDrag = -1
     private var bagOpen = false
     private var verTaps = 0
@@ -97,8 +99,11 @@ class GameBoardView(
         bagOpen = false
         optionsOpen = false
         tutorialOpen = false
+        previewCard = -1
         invalidate()
     }
+
+    fun hasOverlay(): Boolean = menuOpen || bagOpen || optionsOpen || tutorialOpen || previewCard >= 0
 
     fun openMenu() {
         menuOpen = true
@@ -130,6 +135,7 @@ class GameBoardView(
         drawPlayerFigure(canvas, w, h)
         drawEventBar(canvas, w, h)
         drawHand(canvas, w, h)
+        if (cardPlayActive) drawCardPlayAnim(canvas, w, h)
         drawBottomBar(canvas, w, h)
         drawHorror(canvas, w, h)
 
@@ -537,6 +543,27 @@ class GameBoardView(
             val chh = sp(132f)
             val left = w / 2f - cw / 2f
             val top = h - sp(238f)
+            val target = engine.monsters.getOrNull(engine.target)
+            if (target != null) {
+                val info = "${t("预计承伤", "Incoming")} ${engine.previewIncoming()} · " +
+                    "${L10n.text(host.language(), target.name)} ${target.hp}/${target.maxHp} · " +
+                    engine.monsterIntent(target).label
+                val ir = RectF(left, top - sp(24f), left + cw, top - sp(4f))
+                paint.color = Color.argb(235, 12, 12, 12)
+                canvas.drawRoundRect(ir, sp(6f), sp(6f), paint)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = sp(1f)
+                paint.color = amber
+                canvas.drawRoundRect(ir, sp(6f), sp(6f), paint)
+                paint.style = Paint.Style.FILL
+                text.textSize = sp(7.5f)
+                text.color = Color.parseColor("#F0D878")
+                var shown = info
+                while (text.measureText(shown) > ir.width() - sp(10f) && shown.length > 4) {
+                    shown = shown.substring(0, shown.length - 2)
+                }
+                canvas.drawText(shown, ir.left + sp(5f), ir.centerY() + sp(2.5f), text)
+            }
             val rr = RectF(left, top, left + cw, top + chh)
             paint.color = Color.argb(242, 22, 22, 24)
             canvas.drawRoundRect(rr, sp(9f), sp(9f), paint)
@@ -570,6 +597,44 @@ class GameBoardView(
             canvas.drawText(t("再点一次出牌", "Tap again to play"), rr.left + sp(7f), rr.bottom - sp(6f), text)
         }
         if (attackAnim) drawAttackNumbers(canvas, w, h)
+    }
+
+    private fun drawCardPlayAnim(canvas: Canvas, w: Float, h: Float) {
+        val c = engine.lastCard ?: return
+        val p = ((System.currentTimeMillis() - cardPlayStart) / 360f).coerceIn(0f, 1f)
+        val cw = sp(62f)
+        val ch = sp(96f)
+        val cx = w / 2f + kotlin.math.sin(p * Math.PI).toFloat() * sp(18f)
+        val bottom = h - sp(150f) - p * sp(150f)
+        val rr = RectF(cx - cw / 2f, bottom - ch, cx + cw / 2f, bottom)
+        paint.color = Color.argb(((1f - p) * 235).toInt(), 20, 20, 22)
+        canvas.drawRoundRect(rr, sp(8f), sp(8f), paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = sp(2f)
+        paint.color = Color.argb(((1f - p) * 255).toInt(), Color.red(c.category.color), Color.green(c.category.color), Color.blue(c.category.color))
+        canvas.drawRoundRect(rr, sp(8f), sp(8f), paint)
+        paint.style = Paint.Style.FILL
+        bold.textSize = sp(10f)
+        bold.color = Color.argb(((1f - p) * 255).toInt(), 237, 237, 237)
+        val name = L10n.cardName(host.language(), c.name)
+        canvas.drawText(name, rr.left + sp(6f), rr.top + sp(24f), bold)
+    }
+
+    fun playCardAnim(onDone: () -> Unit) {
+        if (!host.animationEnabled()) { onDone(); return }
+        cardPlayActive = true
+        cardPlayStart = System.currentTimeMillis()
+        invalidate()
+        val step = object : Runnable {
+            override fun run() {
+                invalidate()
+                if (System.currentTimeMillis() - cardPlayStart > 360) {
+                    cardPlayActive = false
+                    onDone()
+                } else postDelayed(this, 24)
+            }
+        }
+        post(step)
     }
 
     private fun drawAttackNumbers(canvas: Canvas, w: Float, h: Float) {
