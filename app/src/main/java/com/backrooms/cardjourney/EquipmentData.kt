@@ -91,5 +91,14 @@ object EquipmentLibrary {
         return out
     }
 
-    fun byId(id: Int): Equipment? = all.getOrNull(id)
+    fun byId(id: Int): Equipment? = all.getOrNull(id) ?: listOf("灯下影", "巢母", "巨像", "回声").mapNotNull(::bossRelic).getOrNull(id - 20)
+
+    /** 四个首领各掉一件专属遗物，占随身装备槽。 */
+    fun bossRelic(name: String): Equipment? = when (name) {
+        "灯下影" -> Equipment(20, "不灭灯芯", EquipSlot.GEAR, 8, 8, "首领遗物：攻击 +8，护甲 +8", 80)
+        "巢母" -> Equipment(21, "巢母之卵", EquipSlot.GEAR, 10, 6, "首领遗物：攻击 +10，护甲 +6", 90)
+        "巨像" -> Equipment(22, "巨像关节", EquipSlot.GEAR, 12, 10, "首领遗物：攻击 +12，护甲 +10", 110)
+        "回声" -> Equipment(23, "回声核心", EquipSlot.GEAR, 16, 14, "最终遗物：攻击 +16，护甲 +14", 150)
+        else -> null
+    }
 }

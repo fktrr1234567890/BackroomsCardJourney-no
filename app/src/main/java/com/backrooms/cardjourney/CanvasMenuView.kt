@@ -151,7 +151,7 @@ class CanvasMenuView(ctx: Context, private val host: Host) : BackroomsBackground
 
         text.textSize = sp(9.5f)
         text.color = dim
-        canvas.drawText(if (en) "v$APP_VERSION · Next: 1.0.0 official" else "版本 v$APP_VERSION  ·  下一版 1.0.0 正式版", sp(26f), h - sp(14f), text)
+        canvas.drawText(if (en) "v$APP_VERSION · Official" else "版本 v$APP_VERSION  ·  正式版", sp(26f), h - sp(14f), text)
 
         // 右下角：游玩教程入口
         val tb = RectF(w - sp(116f), h - sp(46f), w - sp(16f), h - sp(14f))

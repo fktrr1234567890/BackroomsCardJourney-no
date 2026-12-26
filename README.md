@@ -1,10 +1,10 @@
 # 后室卡牌之旅（安卓版）· Backrooms Card Journey for Android
 
-> PC 版《后室卡牌之旅》的移动端版本，共享同一套卡池、层级与玩法，界面按触屏重排为自绘手绘风格。
+> PC 版《后室卡牌之旅》的移动端版本，共享同一套卡池、层级与规则，界面按触屏重排为自绘手绘风格。
 > The Android build of Backrooms Card Journey, sharing the same cards, floors and rules. The interface is redrawn for touch screens in the same hand-drawn style.
 
-![version](https://img.shields.io/badge/version-0.1.0--beta1-E8C547)
-![minSdk](https://img.shields.io/badge/minSdk-26-5AA8E0)
+![version](https://img.shields.io/badge/version-1.0.0-E8C547)
+![minSdk](https://img.shields.io/badge/minSdk-21-5AA8E0)
 
 ---
 
@@ -12,27 +12,34 @@
 
 ### 功能
 
-- 与 PC 版一致的卡牌、装备、商人与层级内容
-- 自绘对局界面：透视走廊、扇形手牌、事件条、左下背包图标、右下结束回合
-- 背包内查看装备与道具，点击道具即时使用
-- 每层不同背景与配乐；特殊层级仅在无限回廊中出现
-- 本地存档：退出后可继续
+- **1.0.0 正式版**，与 PC 版同步规则与版本
+- 前室教学、Level 0–30 主线、四个首领、无限模式与特殊层级
+- 240 张主卡池卡牌、40 种怪物、八类卡牌与六类怪物意图
+- 抽牌堆 / 弃牌堆 / 消耗堆，每回合抽 5 张
+- 三槽装备、同槽替换、主动回收、遭遇配额与主动撤离
+- 三选一事件，生命 / 理智 / 金币跨层保留
+- 自绘对局界面、受伤吼叫、按钮与角色动画
+- 原子存档与 0.9.x 旧档自动迁移
+- 中文 / English、手柄自动连接
 
 ### 安装
 
-1. 从 Releases 下载最新的 `BackroomsCardJourney-<版本>-debug.apk.zip`
+1. 从 Releases 下载最新的 `BackroomsCardJourney-1.0.0-debug.apk.zip`
 2. 解压得到 APK，允许「安装未知来源应用」后安装
-3. Android 8.0（API 26）及以上
+3. Android 5.0（API 21）及以上
 
 ### 操作
 
-- 轻点手牌出牌，轻点怪物切换目标
-- 左下角背包图标打开装备与道具；右下角结束回合
-- 左上角「菜单」可继续、重来、调整选项或返回主界面
+- 轻点手牌看详情，再点屏幕中央放大的卡牌本身打出
+- 轻点怪物切换目标
+- 左下角背包图标打开装备与道具；右下角结束回合；可撤离时上方出现撤离按钮
+- 左上角「菜单」可继续、重来、查看教程、调整选项或返回主界面
+- 手柄：A 确认/出牌、B 返回、X 预览、Y 结束回合、L1/R1 切目标、L2/R2 翻页
 
 ### 说明
 
-版本号含 `beta` 即为测试版，数值与内容仍在调整。
+- 存档保存在应用私有空间，卸载应用会清除本地存档
+- 1.0.0 为正式版
 
 ---
 
@@ -40,27 +47,34 @@
 
 ### Features
 
-- Same cards, gear, merchants and floors as the desktop build
-- Hand-drawn in-game screen: perspective corridor, fan hand, event bar, bag icon, end-turn button
-- Backpack shows gear and items; tap an item to use it immediately
-- Unique background and soundtrack per floor; special floors appear only in endless mode
-- Local save and continue
+- **1.0.0 official release**, synchronized with the desktop build
+- Foyer tutorial, Levels 0–30, four bosses, endless mode and special floors
+- 240-card main pool, 40 monsters, eight card categories and six intent types
+- Draw, discard and exhaust piles; draw five cards each turn
+- Three gear slots, same-slot replacement, recovery, encounter quotas and extraction
+- Three-choice events; HP, sanity and coins persist between floors
+- Hand-drawn interface, hurt sounds, button and character animations
+- Atomic saves and automatic migration from 0.9.x saves
+- Chinese / English and automatic gamepad support
 
 ### Install
 
-1. Download the latest `BackroomsCardJourney-<version>-debug.apk.zip` from Releases
+1. Download the latest `BackroomsCardJourney-1.0.0-debug.apk.zip` from Releases
 2. Unzip, allow "install unknown apps", then install
-3. Android 8.0 (API 26) or newer
+3. Android 5.0 (API 21) or newer
 
 ### Controls
 
-- Tap a card to play; tap a monster to target it
-- Bag icon at bottom-left opens gear and items; end turn at bottom-right
-- "Menu" at top-left: resume, restart, options, back to main menu
+- Tap a card to preview it, then tap the enlarged card itself to play
+- Tap a monster to target it
+- Bottom-left opens the bag; bottom-right ends the turn; an extract button appears when available
+- Top-left menu: resume, restart, tutorial, options, main menu
+- Gamepad: `A` confirm/play, `B` back, `X` preview, `Y` end turn, `L1/R1` target, `L2/R2` cycle
 
 ### Notes
 
-A `beta` suffix marks a test build; values and content are still being tuned.
+- Saves are stored privately by the app and are removed when it is uninstalled
+- Version 1.0.0 is the official release
 
 ---
 

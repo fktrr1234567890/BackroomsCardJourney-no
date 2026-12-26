@@ -28,8 +28,7 @@ import kotlin.math.max
  * 显示用版本号：启动时从 APK 的 versionName 读取，
  * 避免再出现 build.gradle 已升到 0.0.9、界面还写着 0.0.7 的情况。
  */
-internal var APP_VERSION = "0.9.9"
-private const val ADMIN_PASSWORD = "15807050240"
+internal var APP_VERSION = "1.0.0"
 private const val ADMIN_TAP_COUNT = 7
 
 private data class AdminMonster(val name: String, val hp: Int, val atk: Int, val skill: String)
@@ -302,29 +301,12 @@ class MainActivity : Activity() {
     // ---------- 存档 ----------
 
     private fun saveGame() {
-        // 死亡存档没有意义；NPC 未落地时不存，避免半状态
-        if (engine.gameOver || engine.pendingNpc != null) return
-        val cid = engine.currentChar?.id ?: 0
-        prefs.edit()
-            .putBoolean("has_save", true)
-            .putInt("level", engine.levelIndex)
-            .putInt("coins", engine.coins)
-            .putInt("score", engine.score)
-            .putBoolean("infinite", engine.infiniteMode)
-            .putInt("completed", engine.completed)
-            .putInt("charId", cid)
-            .putInt("hp", engine.hp)
-            .putInt("maxHp", engine.maxHp)
-            .putInt("sanity", engine.sanity)
-            .putInt("turn", engine.turn)
-            .putInt("ap", engine.ap)
-            .putInt("shield", engine.shield)
-            .putInt("progress", engine.progress)
-            .putInt("target", engine.target)
-            .putString("hand", encodeCards(engine.hand))
-            .putString("inv", encodeItems(engine.inventory))
-            .putString("mon", encodeMonsters(engine.monsters))
-            .apply()
+        // 死亡与事件半状态不存；每次只写一份完整 blob，避免旧字段互相覆盖
+        if (engine.gameOver || engine.pendingNpc != null || engine.activeEvent != null) return
+        val old = prefs.getString("save_data", null)
+        val editor = prefs.edit().putBoolean("has_save", true).putString("save_data", engine.exportSave())
+        if (!old.isNullOrBlank()) editor.putString("save_data_backup", old)
+        editor.apply()
     }
 
     private fun encodeCards(cards: List<Card>): String = cards.joinToString("|") { it.id.toString() }
@@ -357,8 +339,26 @@ class MainActivity : Activity() {
             Toast.makeText(this, "还没有存档", Toast.LENGTH_SHORT).show()
             return
         }
-        val charId = prefs.getInt("charId", 0)
-        engine.currentChar = engine.characters.find { it.id == charId } ?: engine.characters[0]
+        val blob = prefs.getString("save_data", null)
+        if (blob != null) {
+            if (engine.restoreSave(blob)) {
+                overDialogShown = false
+                showGame()
+                return
+            }
+            val backup = prefs.getString("save_data_backup", null)
+            if (backup != null && engine.restoreSave(backup)) {
+                saveGame()
+                overDialogShown = false
+                showGame()
+                return
+            }
+            Toast.makeText(this, "存档损坏，无法继续", Toast.LENGTH_LONG).show()
+            return
+        }
+        // 兼容 0.9.x 属性存档：恢复共同字段后交给共享迁移器补全牌组与状态
+        val props = java.util.Properties()
+        engine.currentChar = engine.characters.find { it.id == prefs.getInt("charId", 0) } ?: engine.characters[0]
         engine.levelIndex = prefs.getInt("level", 0)
         engine.coins = prefs.getInt("coins", 12)
         engine.score = prefs.getInt("score", 0)
@@ -372,22 +372,24 @@ class MainActivity : Activity() {
         engine.shield = prefs.getInt("shield", 0)
         engine.progress = prefs.getInt("progress", 0)
         engine.target = prefs.getInt("target", 0)
-        engine.cleared = false
-        engine.gameOver = false
-        engine.isSpecial = false
-        engine.activeEvent = null
-        engine.pendingNpc = null
-        engine.message = "从存档继续"
-        engine.monsters.clear()
-        engine.monsters.addAll(decodeMonsters(prefs.getString("mon", "") ?: ""))
-        engine.hand.clear()
-        engine.hand.addAll(decodeCards(prefs.getString("hand", "") ?: ""))
-        if (engine.hand.isEmpty()) engine.hand.addAll(CardLibrary.startingHand(GameEngine.HAND_TARGET))
-        engine.inventory.clear()
-        engine.inventory.addAll(decodeItems(prefs.getString("inv", "") ?: ""))
-        engine.offerCards.clear()
-        engine.offerRerolls = 0
-        engine.ensureOffers()
+        engine.message = "从旧版存档迁移"
+        val migrated = mutableMapOf<String, String>(
+            "v" to "1", "level" to engine.levelIndex.toString(), "hp" to engine.hp.toString(),
+            "maxHp" to engine.maxHp.toString(), "sanity" to engine.sanity.toString(),
+            "coins" to engine.coins.toString(), "score" to engine.score.toString(),
+            "turn" to engine.turn.toString(), "ap" to engine.ap.toString(),
+            "shield" to engine.shield.toString(), "progress" to engine.progress.toString(),
+            "char" to engine.currentChar?.id.toString(), "infinite" to engine.infiniteMode.toString(),
+            "completed" to engine.completed.toString(), "hand" to encodeCards(decodeCards(prefs.getString("hand", "") ?: "")),
+            "inv" to encodeItems(decodeItems(prefs.getString("inv", "") ?: "")),
+            "mon" to encodeMonsters(decodeMonsters(prefs.getString("mon", "") ?: "")),
+            "message" to engine.message
+        )
+        migrated.forEach { (k, v) -> props.setProperty(k, v) }
+        val out = java.io.StringWriter()
+        props.store(out, "migrated")
+        engine.restoreSave(out.toString())
+        saveGame()
         overDialogShown = false
         showGame()
     }
@@ -501,18 +503,17 @@ class MainActivity : Activity() {
     private fun showAnnouncementAndroid() {
         val msg = """后室卡牌之旅 v$APP_VERSION 更新公告
 
-下一版 1.0.0 将会是正式版。
+1.0.0 正式版。
 
-· 角色选择与主菜单重做，去除黑线，加入雾气与暗角
-· 战斗 HUD：预计承伤、怪物技能、受伤吼叫
-· 按钮弹动、主角摇晃、怪物呼吸动画
-· 教程重写为 6 页；新增「前室」新手关
-· 选项新增功率 / 分辨率 / 中英 / 动画开关
-· 怪物与卡牌重平衡，事件与怪物扩容
-· 无限模式异常因子、关卡顺序微调
-· 主菜单小游戏「记忆回廊」
-· 手柄支持：A 确认、B 返回、X 出牌、Y 结束回合、L1/R1 切目标
-· 修复点开卡牌后必须点原位置才能出牌"""
+· 前室教学、Level 0–30 主线、四个首领与无限模式
+· 240 张主卡池卡牌、40 种怪物与六类意图
+· 抽牌 / 弃牌 / 消耗堆，每回合抽 5 张
+· 三槽装备、同槽替换、主动回收
+· 遭遇配额、主动撤离、三选一事件
+· 生命 / 理智 / 金币跨层保留
+· 原子存档、0.9.x 旧档自动迁移
+· 修复第二件装备闪退、商人免费回合与卡牌预览点击
+· 管理员口令改为哈希保存，面板可实际操作"""
         AlertDialog.Builder(this)
             .setTitle("更新公告")
             .setMessage(msg)
@@ -523,6 +524,14 @@ class MainActivity : Activity() {
     private fun beginGameFlow() {
         showCharacterSelect()
     }
+
+    private fun adminConfig(): String = try {
+        assets.open("admin.properties").bufferedReader().use { it.readText() }
+    } catch (e: Exception) { "" }
+
+    private fun verifyAdmin(password: String): Boolean = try {
+        AdminAuth.verify(password, adminConfig())
+    } catch (e: Exception) { false }
 
     private fun showAdminPassword() {
         val input = EditText(this)
@@ -538,7 +547,7 @@ class MainActivity : Activity() {
             .setView(box)
             .setCancelable(false)
             .setPositiveButton("确认") { _, _ ->
-                if (input.text.toString().trim() == ADMIN_PASSWORD) {
+                if (verifyAdmin(input.text.toString())) {
                     adminActive = true
                     Toast.makeText(this, "管理员已登录", Toast.LENGTH_SHORT).show()
                     showCharacterSelect()
@@ -790,9 +799,30 @@ class MainActivity : Activity() {
 
     private fun showEventDialog() {
         val evt = engine.activeEvent ?: return
-
-        val effectMsg = StringBuilder()
-        effectMsg.append(evt.desc).append("\n\n【结算结果】\n")
+        if (evt.options.isNotEmpty()) {
+            val labels = evt.options.map { o ->
+                val effects = mutableListOf<String>()
+                if (o.hp != 0) effects.add("生命 ${if (o.hp > 0) "+" else ""}${o.hp}")
+                if (o.coin != 0) effects.add("金币 ${if (o.coin > 0) "+" else ""}${o.coin}")
+                if (o.prog != 0) effects.add("进度 +${o.prog}")
+                if (o.sanity != 0) effects.add("理智 ${if (o.sanity > 0) "+" else ""}${o.sanity}")
+                if (o.shield != 0) effects.add("护盾 +${o.shield}")
+                "${o.label}\n${effects.joinToString(" · ")}\n${o.result}"
+            }.toTypedArray()
+            AlertDialog.Builder(this)
+                .setTitle(evt.title)
+                .setMessage(evt.desc)
+                .setCancelable(false)
+                .setItems(labels) { _, which ->
+                    val result = evt.options.getOrNull(which)?.result ?: return@setItems
+                    engine.resolveEvent(which)
+                    AlertDialog.Builder(this).setTitle("结果").setMessage(result)
+                        .setPositiveButton("继续") { _, _ -> root.post { update() } }.show()
+                }
+                .show()
+            return
+        }
+        val effectMsg = StringBuilder().append(evt.desc).append("\n\n【结算结果】\n")
         if (evt.hpChange != 0) effectMsg.append("生命 ").append(if (evt.hpChange > 0) "+" else "").append(evt.hpChange).append("\n")
         if (evt.coinChange != 0) effectMsg.append("金币 ").append(if (evt.coinChange > 0) "+" else "").append(evt.coinChange).append("\n")
         if (evt.progChange != 0) effectMsg.append("进度 ").append(if (evt.progChange > 0) "+" else "").append(evt.progChange).append("\n")
@@ -910,6 +940,13 @@ class MainActivity : Activity() {
             }
         }
 
+        override fun boardExtract() {
+            if (engine.extract()) {
+                Toast.makeText(this@MainActivity, engine.message, Toast.LENGTH_SHORT).show()
+            }
+            update()
+        }
+
         override fun boardRestart() {
             val c = engine.currentChar ?: engine.characters[0]
             engine.newGame(c)
@@ -1016,7 +1053,7 @@ class MainActivity : Activity() {
             .setTitle("管理员验证")
             .setView(field)
             .setPositiveButton("确定") { _, _ ->
-                if (field.text.toString().trim() == ADMIN_PASSWORD) {
+                if (verifyAdmin(field.text.toString())) {
                     adminActive = true
                     Toast.makeText(this, "管理员已登录", Toast.LENGTH_SHORT).show()
                 } else {
@@ -1032,7 +1069,8 @@ class MainActivity : Activity() {
     private fun goalText(): String {
         val s = engine.stage
         return when (s.goal) {
-            GoalType.KILL_ALL, GoalType.BOSS -> "剩余 " + engine.monsters.size + " 只"
+            GoalType.KILL_ALL -> "怪物 " + engine.monsters.size + " · 配额 " + engine.encountersRemaining
+            GoalType.BOSS -> "首领战 · " + engine.monsters.size + " 个敌人"
             GoalType.SURVIVE -> "存活 " + engine.turn + "/" + s.goalValue
             else -> engine.progress.toString() + "/" + s.goalValue
         }
@@ -1058,7 +1096,7 @@ class MainActivity : Activity() {
         box.addView(nameTv, lpFull())
 
         box.addView(tv(card.category.label, 10f, card.category.color, true), lpFull())
-        box.addView(tv(card.rarity + " · " + card.cost + "金", 10f, card.rarityColor, true), lpFull())
+        box.addView(tv(card.rarity + " · 费用 " + card.cost + " · " + card.price + "金", 10f, card.rarityColor, true), lpFull())
 
         val descTv = tv(card.desc, 10f, C_DIM)
         descTv.maxLines = 3
@@ -1093,7 +1131,7 @@ class MainActivity : Activity() {
                 (if (e.armor > 0) "护甲 +" + e.armor + "  " else "") + e.desc
         }
         AlertDialog.Builder(this)
-            .setTitle("流浪商人（你有 " + engine.coins + " 金 · 装备 " + engine.equipment.size + "/" + GameEngine.MAX_EQUIP + "）")
+            .setTitle("流浪商人（你有 " + engine.coins + " 金 · 装备 " + engine.equipment.size + "/" + MAX_EQUIP + "）")
             .setItems(labels) { _, which ->
                 val picked = stock.getOrNull(which)
                 if (picked == null) {
@@ -1110,7 +1148,7 @@ class MainActivity : Activity() {
                 Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
                 if (engine.merchantStock.isNotEmpty()) showMerchantDialog() else { engine.pendingMerchant = false; update() }
             }
-            .setNegativeButton("离开") { _, _ -> engine.pendingMerchant = false; showGame() }
+            .setNegativeButton("离开") { _, _ -> engine.leaveMerchant(); update() }
             .setCancelable(false)
             .show()
     }
@@ -1128,9 +1166,21 @@ class MainActivity : Activity() {
                 (if (e.armor > 0) "护甲 +" + e.armor + "  " else "") + e.desc
         }
         AlertDialog.Builder(this)
-            .setTitle("装备 " + engine.equipment.size + "/" + GameEngine.MAX_EQUIP +
+            .setTitle("装备 " + engine.equipment.size + "/" + MAX_EQUIP +
                 "（攻 +" + engine.equipAtk() + " · 甲 +" + engine.equipArmor() + "）")
-            .setItems(labels, null)
+            .setItems(labels) { _, which ->
+                val e = engine.equipment.getOrNull(which)
+                AlertDialog.Builder(this)
+                    .setTitle(e?.name ?: "装备")
+                    .setMessage("回收这件装备可获得 ${((e?.price ?: 0) * 35 / 100)} 金币，确定回收吗？")
+                    .setPositiveButton("回收") { _, _ ->
+                        val value = engine.sellEquipment(which)
+                        if (value > 0) Toast.makeText(this, "已回收，获得 $value 金币", Toast.LENGTH_SHORT).show()
+                        else Toast.makeText(this, "装备不存在", Toast.LENGTH_SHORT).show()
+                        update()
+                    }
+                    .setNegativeButton("取消", null).show()
+            }
             .setNegativeButton("关闭", null)
             .show()
     }
@@ -1141,14 +1191,14 @@ class MainActivity : Activity() {
             Toast.makeText(this, "本回合的报价都买完了，可以刷牌", Toast.LENGTH_SHORT).show()
             return
         }
-        if (engine.hand.size >= GameEngine.HAND_MAX) {
-            Toast.makeText(this, "手牌已满", Toast.LENGTH_SHORT).show()
+        if (engine.deck.size >= 36) {
+            Toast.makeText(this, "牌组已满（36 张）", Toast.LENGTH_SHORT).show()
             return
         }
         // 同一回合内取消再点开，报价不变：不会再被用来免费刷牌
         val labels = Array<CharSequence>(engine.offerCards.size) { i ->
             val c = engine.offerCards[i]
-            c.name + "  (" + c.cost + "金 · " + c.rarity + ")\n" + c.desc
+            c.name + "  (" + c.price + "金 · 费用 " + c.cost + " · " + c.rarity + ")\n" + c.desc
         }
         AlertDialog.Builder(this)
             .setTitle("买卡（你有 " + engine.coins + " 金币）")
@@ -1156,7 +1206,8 @@ class MainActivity : Activity() {
                 val msg = when (engine.buyOffer(which)) {
                     0 -> "买入成功"
                     1 -> "金币不足"
-                    2 -> "手牌已满"
+                    2 -> "牌组已满"
+                    4 -> "牌组已满（36 张）"
                     else -> "这件已经卖掉了"
                 }
                 Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()

@@ -32,6 +32,7 @@ class GameBoardView(
         fun boardAdminPassword()
         fun boardAdminPanel()
         fun boardUseItem(index: Int)
+        fun boardExtract()
         fun isAdmin(): Boolean
         fun musicVolume(): Int
         fun setMusicVolume(v: Int)
@@ -176,8 +177,8 @@ class GameBoardView(
         bold.textSize = sp(13f)
         bold.color = amber
         val round = if (host.language() == "en") {
-            if (engine.prologue) "Foyer · Tutorial" else if (engine.infiniteMode) "Loop ${engine.score + 1}" else "Level ${engine.levelIndex + 1}/30"
-        } else if (engine.prologue) "前室 · 教学关" else if (engine.infiniteMode) "第 ${engine.score + 1} 轮回" else "第 ${engine.levelIndex + 1}/30 层"
+            if (engine.prologue) "Foyer · Tutorial" else if (engine.infiniteMode) "Loop ${engine.score + 1}" else "Level ${engine.levelIndex}/30"
+        } else if (engine.prologue) "前室 · 教学关" else if (engine.infiniteMode) "第 ${engine.score + 1} 轮回" else "第 ${engine.levelIndex}/30 层"
         canvas.drawText(round, w - sp(16f) - bold.measureText(round), sp(28f), bold)
         text.textSize = sp(9f)
         text.color = Color.parseColor("#B0B0B0")
@@ -210,6 +211,8 @@ class GameBoardView(
         chips.add("${t("金币", "Coins")} ${engine.coins}" to amber)
         chips.add("${t("进度", "Progress")} ${progressText()}" to blue)
         chips.add("${t("行动", "AP")} ${engine.ap}" to green)
+        chips.add("${t("配额", "Quota")} ${engine.encountersRemaining}" to Color.parseColor("#EFB366"))
+        chips.add("${t("抽/弃/耗", "D/D/E")} ${engine.drawPile.size}/${engine.discardPile.size}/${engine.exhaustPile.size}" to Color.parseColor("#8ECDC4"))
         if (engine.luck > 0) chips.add("${t("幸运", "Luck")} ${engine.luck}" to Color.parseColor("#F3D35E"))
         if (engine.shield > 0) chips.add("${t("盾", "Shield")} ${engine.shield}" to Color.parseColor("#90CAF9"))
         for ((label, c) in chips) {
@@ -309,7 +312,7 @@ class GameBoardView(
             canvas.drawRect(r.centerX() - barW / 2f, barY, r.centerX() - barW / 2f + barW * frac, barY + sp(4f), paint)
             text.textSize = sp(8f)
             text.color = Color.parseColor("#AAAAAA")
-            val stat = "${m.hp}/${m.maxHp} · ${t("攻", "ATK")}${m.atk} · ${L10n.skill(host.language(), m.skill)}"
+            val stat = "${m.hp}/${m.maxHp} · ${t("攻", "ATK")}${m.atk} · ${engine.monsterIntent(m).label}"
             canvas.drawText(stat, r.centerX() - text.measureText(stat) / 2f, barY + sp(15f), text)
         }
     }
@@ -526,7 +529,7 @@ class GameBoardView(
             // 价格
             bold.textSize = sp(9f)
             bold.color = amber
-            canvas.drawText(c.cost.toString() + "金", r.left + sp(6f), r.bottom - sp(8f), bold)
+            canvas.drawText("AP " + c.cost, r.left + sp(6f), r.bottom - sp(8f), bold)
         }
         if (previewCard in engine.hand.indices) {
             val c = engine.hand[previewCard]
@@ -547,7 +550,7 @@ class GameBoardView(
             canvas.drawText(L10n.cardName(host.language(), c.name), rr.left + sp(7f), rr.top + sp(20f), bold)
             text.textSize = sp(8f)
             text.color = dim
-            canvas.drawText(L10n.rarity(host.language(), c.rarity) + " · " + L10n.category(host.language(), c.category) + " · " + c.cost + t("金", "c"), rr.left + sp(7f), rr.top + sp(34f), text)
+            canvas.drawText(L10n.rarity(host.language(), c.rarity) + " · " + L10n.category(host.language(), c.category) + " · AP " + c.cost, rr.left + sp(7f), rr.top + sp(34f), text)
             text.textSize = sp(8f)
             text.color = Color.parseColor("#F3D35E")
             canvas.drawText("${t("数值", "Value")} ${c.v1}/${c.v2} · ${t("幸运", "Luck")} ${c.luck} · ${L10n.skill(host.language(), c.skill)}", rr.left + sp(7f), rr.top + sp(47f), text)
@@ -602,6 +605,7 @@ class GameBoardView(
 
     private val bagRect: RectF get() = RectF(sp(12f), height - sp(78f), sp(60f), height - sp(30f))
     private val endRect: RectF get() = RectF(width - sp(112f), height - sp(74f), width - sp(12f), height - sp(30f))
+    private val extractRect: RectF get() = RectF(width - sp(112f), height - sp(118f), width - sp(12f), height - sp(80f))
 
     private fun drawBottomBar(canvas: Canvas, w: Float, h: Float) {
         // 背包图标（数量角标）
@@ -639,6 +643,15 @@ class GameBoardView(
             canvas.drawText(n, r.right - sp(3f) - text.measureText(n) / 2f, r.top + sp(6f), text)
         }
 
+        if (engine.canExtract()) {
+            val xr = extractRect
+            paint.color = Color.parseColor("#4E8A75")
+            canvas.drawRoundRect(xr, sp(10f), sp(10f), paint)
+            bold.textSize = sp(12f)
+            bold.color = Color.WHITE
+            val xlabel = t("撤离本层", "Extract")
+            canvas.drawText(xlabel, xr.centerX() - bold.measureText(xlabel) / 2f, xr.centerY() + sp(4f), bold)
+        }
         // 结束回合
         val er = endRect
         paint.color = amber
@@ -655,7 +668,7 @@ class GameBoardView(
         // 装备/道具提示
         text.textSize = sp(9f)
         text.color = Color.argb(150, 170, 170, 170)
-        val tip = "${t("装备", "Gear")} ${engine.equipment.size}/${GameEngine.MAX_EQUIP} · ${t("道具", "Items")} ${engine.inventory.size}"
+        val tip = "${t("装备", "Gear")} ${engine.equipment.size}/${MAX_EQUIP} · ${t("道具", "Items")} ${engine.inventory.size}"
         canvas.drawText(tip, r.right + sp(8f), r.top + sp(14f), text)
         if (hint.isNotEmpty()) {
             text.color = Color.argb(200, 232, 197, 71)
@@ -863,11 +876,11 @@ class GameBoardView(
         canvas.drawText("背包", r.left + sp(18f), r.top + sp(30f), bold)
         text.textSize = sp(9f)
         text.color = dim
-        canvas.drawText("装备 ${engine.equipment.size}/${GameEngine.MAX_EQUIP} · 道具 ${engine.inventory.size}", r.left + sp(62f), r.top + sp(30f), text)
+        canvas.drawText("装备 ${engine.equipment.size}/${MAX_EQUIP} · 道具 ${engine.inventory.size}", r.left + sp(62f), r.top + sp(30f), text)
 
         // 装备槽
         val tileW = (r.width() - sp(36f)) / 2f
-        for (i in 0 until GameEngine.MAX_EQUIP) {
+        for (i in 0 until MAX_EQUIP) {
             val col = i % 2
             val row = i / 2
             val tr = RectF(r.left + sp(12f) + col * (tileW + sp(12f)), r.top + sp(44f) + row * sp(40f),
@@ -1068,6 +1081,10 @@ class GameBoardView(
             bagOpen = true
             hint = ""
             invalidate()
+            return true
+        }
+        if (engine.canExtract() && inR(x, y, extractRect)) {
+            host.boardExtract()
             return true
         }
         if (inR(x, y, endRect)) {
