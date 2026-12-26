@@ -58,6 +58,6 @@ jobs:
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" \
               --title "后室卡牌之旅 $TAG（安卓）" \
-              --notes "安卓版 $TAG。Assets 里是 debug 版 APK 的压缩包，解压后安装 apk 即可。本版修复无限模式打完一轮又回到第 1 轮、反复弹「全部通关」的循环问题，与 PC 版 v${{ steps.ver.outputs.ver }} 同步。"
+              --notes "安卓版 $TAG。Assets 里是 debug 版 APK 的压缩包，解压后安装 apk 即可。本版根据实机录屏修复前室卡关、重复撤离刷金币、特殊关卡不推进、商人与事件弹窗叠层、长说明截断、装备替换确认和手机端出牌动画，与 PC 版同步。"
           fi
           gh release upload "$TAG" "$ZIP" --clobber
